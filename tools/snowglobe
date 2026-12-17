@@ -7,13 +7,14 @@
 
 GLOBE=${SNOWGLOBE:-/sys/class/snowglobe/globe0}
 LEDS=${SNOWGLOBE_LEDS:-/sys/class/leds/globe0}
-PARAMS="snow wind flake_size speed time_of_day lights twinkle star windows snow_cover smoke aurora santa message"
+PARAMS="snow wind flake_size speed time_of_day lights twinkle star windows snow_cover smoke aurora santa mode message"
 
 usage() {
 	cat <<'END'
 Usage: snowglobe [COMMAND]
 
   on | off              switch the globe on or off
+  mode raw|scene        a circuit board (default) or a village
   status                show all values (also without a command)
   set NAME VALUE ...    set parameters, e.g. set wind 40 snow 80
                         a time may be 17:30 or now
@@ -24,7 +25,8 @@ Usage: snowglobe [COMMAND]
                         0 to 255, or a trigger such as heartbeat
   watch [COMMAND...]    wait for visitors who shake the globe, and run
                         the command each time
-  demo                  a tour of about a minute, then everything as before
+  demo                  a tour of both modes in two minutes, then everything
+                        as before
   reset                 default values
 END
 }
@@ -38,6 +40,9 @@ get() {
 	value=
 	[ -r "$GLOBE/$1" ] || die "no parameter '$1'"
 	read -r value < "$GLOBE/$1"
+	# [raw] scene
+	[ "$1" = mode ] && value=${value#*[} && value=${value%]*}
+	return 0
 }
 
 # put FILE VALUE: the driver checks the value. The subshell keeps the message
@@ -152,11 +157,21 @@ demo() {
 	done
 	trap restore EXIT INT TERM
 	put "$GLOBE/reset" 1
-	scene 5 "Good evening" snow 20 wind 0 santa 0
-	scene 5 "It begins to snow" snow 60
-	scene 6 "The wind picks up" snow 80 wind 45
+	for mode in raw scene; do
+		set_param mode $mode
+		case $mode in
+		raw) scene 5 "A snow globe on a board" snow 20 wind 0 santa 0 ;;
+		scene) scene 5 "The same as a village" snow 20 wind 0 santa 0 ;;
+		esac
+		tour
+	done
+}
+
+tour() {
+	scene 4 "It begins to snow" snow 60
+	scene 5 "The wind picks up" snow 80 wind 45
 	scene 6 "A storm" snow 100 wind 95 snow_cover 100
-	scene 6 "Calm again" snow 25 wind 5
+	scene 5 "Calm again" snow 25 wind 5
 	if [ -e "$LEDS:red:tree/trigger" ]; then
 		set_led all 0
 		set_led red heartbeat
@@ -169,7 +184,7 @@ demo() {
 	scene 5 "Sunset" time_of_day 16:40 snow_cover 80 snow 30
 	scene 7 "Look up!" time_of_day 21:00 aurora 100 santa 1
 	put "$GLOBE/shake" 100
-	scene 6 "Shake me with the mouse" snow 45
+	scene 5 "Shake me with the mouse" snow 45
 }
 
 command=${1:-status}
@@ -195,6 +210,9 @@ get)
 	[ $# -eq 1 ] || die "get needs a name"
 	get "$1"
 	printf '%s\n' "$value" ;;
+mode)
+	[ $# -eq 1 ] || die "mode needs raw or scene"
+	set_param mode "$1" ;;
 message) put "$GLOBE/message" "$*" || die "the sign has room for 60 bytes" ;;
 shake)
 	put "$GLOBE/shake" "${1:-60}" && exit
