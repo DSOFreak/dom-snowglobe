@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * snowglobe: a Christmas world in the web page, controlled through sysfs.
+ * snowglobe: a snow globe in the web page, controlled through sysfs.
  *
  * Copyright (C) 2026 Lucien Müller <lucien@mueller-embedded.ch>
  *
- * The "hardware" is a scene drawn by the page (page/scene.ts). It hangs on a
+ * The "hardware" is drawn by the page (page/scene.ts), as a circuit board or as
+ * a village; the attribute "mode" chooses between the two. It hangs on a
  * dom_link, a byte stream to a port of the page, as a chip would hang on a
  * UART. This driver shows it to user space as
  *
@@ -29,6 +30,9 @@
  *	snowglobe 1		first line: version of the protocol
  *	set NAME VALUE		a parameter; names and ranges as in sysfs
  *	set message TEXT	TEXT is the rest of the line, may be empty
+ *	set mode raw|scene	what the globe looks like
+ *	count NAME VALUE	shakes, clicks or fps as they read in sysfs; the
+ *				board has a display for each
  *	led COLOUR VALUE	0..255
  *	start			the first complete state has been sent
  *	shake STRENGTH		1..100
@@ -92,10 +96,29 @@ static const char * const snowglobe_led_colours[NR_LEDS] = {
 	[LED_AMBER] = "amber",
 };
 
-/* What has to be sent: one bit for each parameter, LED and the rest. */
+/* What the page draws; the state is the same. */
+enum { MODE_RAW, MODE_SCENE, NR_MODES };
+
+static const char * const snowglobe_modes[NR_MODES] = {
+	[MODE_RAW] = "raw",
+	[MODE_SCENE] = "scene",
+};
+
+/* Set by the page, read-only in sysfs. */
+enum { COUNT_SHAKES, COUNT_CLICKS, COUNT_FPS, NR_COUNTS };
+
+static const char * const snowglobe_counts[NR_COUNTS] = {
+	[COUNT_SHAKES] = "shakes",
+	[COUNT_CLICKS] = "clicks",
+	[COUNT_FPS] = "fps",
+};
+
+/* What has to be sent: one bit for each parameter, LED, counter and the rest. */
 enum {
 	DIRTY_LEDS = NR_PARAMS,
-	DIRTY_MESSAGE = DIRTY_LEDS + NR_LEDS,
+	DIRTY_COUNTS = DIRTY_LEDS + NR_LEDS,
+	DIRTY_MESSAGE = DIRTY_COUNTS + NR_COUNTS,
+	DIRTY_MODE,
 	NR_DIRTY
 };
 
@@ -117,15 +140,14 @@ struct snowglobe {
 	spinlock_t lock;
 	bool enabled;
 	bool connected;
+	int mode;
 	int value[NR_PARAMS];
 	struct snowglobe_led led[NR_LEDS];
 	char message[SNOWGLOBE_MESSAGE_MAX + 1];
 	int shake;			/* strength to send, 0: none */
 	bool greet;			/* the page has not got "start" yet */
 	DECLARE_BITMAP(dirty, NR_DIRTY);
-	unsigned int shakes;
-	unsigned int clicks;
-	unsigned int fps;
+	unsigned int count[NR_COUNTS];
 
 	/* Only used by the work item. */
 	struct dom_link *link;
@@ -288,6 +310,36 @@ static ssize_t message_store(struct device *dev, struct device_attribute *attr,
 }
 static DEVICE_ATTR_RW(message);
 
+/* All choices, the current one in brackets, as the triggers of LEDs do. */
+static ssize_t mode_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	int mode = READ_ONCE(to_snowglobe(dev)->mode);
+	int i, len = 0;
+
+	for (i = 0; i < NR_MODES; i++)
+		len += sysfs_emit_at(buf, len, i == mode ? "%s[%s]" : "%s%s",
+				     i ? " " : "", snowglobe_modes[i]);
+	return len + sysfs_emit_at(buf, len, "\n");
+}
+
+static ssize_t mode_store(struct device *dev, struct device_attribute *attr,
+			  const char *buf, size_t count)
+{
+	struct snowglobe *g = to_snowglobe(dev);
+	int mode = sysfs_match_string(snowglobe_modes, buf);
+
+	if (mode < 0)
+		return mode;
+
+	guard(spinlock_irqsave)(&g->lock);
+	if (g->mode != mode) {
+		WRITE_ONCE(g->mode, mode);
+		snowglobe_mark(g, DIRTY_MODE);
+	}
+	return count;
+}
+static DEVICE_ATTR_RW(mode);
+
 static ssize_t shake_store(struct device *dev, struct device_attribute *attr,
 			   const char *buf, size_t count)
 {
@@ -314,6 +366,7 @@ static void snowglobe_set_defaults(struct snowglobe *g)
 	for (i = 0; i < NR_PARAMS; i++)
 		WRITE_ONCE(g->value[i], snowglobe_params[i].def);
 	strscpy(g->message, snowglobe_default_message);
+	WRITE_ONCE(g->mode, MODE_RAW);
 }
 
 static ssize_t reset_store(struct device *dev, struct device_attribute *attr,
@@ -328,6 +381,7 @@ static ssize_t reset_store(struct device *dev, struct device_attribute *attr,
 	guard(spinlock_irqsave)(&g->lock);
 	snowglobe_set_defaults(g);
 	bitmap_set(g->dirty, 0, NR_PARAMS);
+	__set_bit(DIRTY_MODE, g->dirty);
 	snowglobe_mark(g, DIRTY_MESSAGE);
 	return count;
 }
@@ -341,24 +395,25 @@ static DEVICE_ATTR_RO(connected);
 
 static ssize_t shakes_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
-	return sysfs_emit(buf, "%u\n", READ_ONCE(to_snowglobe(dev)->shakes));
+	return sysfs_emit(buf, "%u\n", READ_ONCE(to_snowglobe(dev)->count[COUNT_SHAKES]));
 }
 static DEVICE_ATTR_RO(shakes);
 
 static ssize_t clicks_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
-	return sysfs_emit(buf, "%u\n", READ_ONCE(to_snowglobe(dev)->clicks));
+	return sysfs_emit(buf, "%u\n", READ_ONCE(to_snowglobe(dev)->count[COUNT_CLICKS]));
 }
 static DEVICE_ATTR_RO(clicks);
 
 static ssize_t fps_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
-	return sysfs_emit(buf, "%u\n", READ_ONCE(to_snowglobe(dev)->fps));
+	return sysfs_emit(buf, "%u\n", READ_ONCE(to_snowglobe(dev)->count[COUNT_FPS]));
 }
 static DEVICE_ATTR_RO(fps);
 
 static struct attribute *snowglobe_control_attrs[] = {
 	&dev_attr_enable.attr,
+	&dev_attr_mode.attr,
 	&dev_attr_message.attr,
 	&dev_attr_shake.attr,
 	&dev_attr_reset.attr,
@@ -445,6 +500,16 @@ static void snowglobe_leds_unregister(struct snowglobe *g) { }
  * From the page
  */
 
+/* Called with the lock held. */
+static void snowglobe_count(struct snowglobe *g, unsigned int i, unsigned int value)
+{
+	if (g->count[i] == value)
+		return;
+	WRITE_ONCE(g->count[i], value);
+	/* Not snowglobe_mark(): the work item sends after it has received */
+	__set_bit(DIRTY_COUNTS + i, g->dirty);
+}
+
 static void snowglobe_handle_line(struct snowglobe *g, const char *line)
 {
 	const char *notify = NULL;
@@ -454,14 +519,14 @@ static void snowglobe_handle_line(struct snowglobe *g, const char *line)
 	/* %c at the end matches only if something follows the numbers */
 	scoped_guard(spinlock_irqsave, &g->lock) {
 		if (sscanf(line, "shake %3u%c", &a, &end) == 1 && a >= 1 && a <= 100) {
-			WRITE_ONCE(g->shakes, g->shakes + 1);
+			snowglobe_count(g, COUNT_SHAKES, g->count[COUNT_SHAKES] + 1);
 			notify = "shakes";
 		} else if (sscanf(line, "click %4u %4u%c", &a, &b, &end) == 2 &&
 			   a <= 1000 && b <= 1000) {
-			WRITE_ONCE(g->clicks, g->clicks + 1);
+			snowglobe_count(g, COUNT_CLICKS, g->count[COUNT_CLICKS] + 1);
 			notify = "clicks";
 		} else if (sscanf(line, "fps %3u%c", &a, &end) == 1) {
-			WRITE_ONCE(g->fps, a);
+			snowglobe_count(g, COUNT_FPS, a);
 		}
 	}
 	if (notify)
@@ -517,6 +582,13 @@ static size_t snowglobe_collect(struct snowglobe *g)
 		else if (i == DIRTY_MESSAGE)
 			len += scnprintf(buf + len, size - len, "set message %s\n",
 					 g->message);
+		else if (i == DIRTY_MODE)
+			len += scnprintf(buf + len, size - len, "set mode %s\n",
+					 snowglobe_modes[g->mode]);
+		else if (i >= DIRTY_COUNTS)
+			len += scnprintf(buf + len, size - len, "count %s %u\n",
+					 snowglobe_counts[i - DIRTY_COUNTS],
+					 g->count[i - DIRTY_COUNTS]);
 		else
 			len += scnprintf(buf + len, size - len, "led %s %u\n",
 					 snowglobe_led_colours[i - DIRTY_LEDS],
@@ -585,7 +657,7 @@ static void snowglobe_disconnect(struct snowglobe *g)
 
 	scoped_guard(spinlock_irqsave, &g->lock) {
 		g->connected = false;
-		g->fps = 0;
+		g->count[COUNT_FPS] = 0;
 	}
 	remove_wait_queue(sk_sleep(dom_link_socket(g->link)->sk), &g->wait);
 	dom_link_close(g->link);

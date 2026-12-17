@@ -3,9 +3,9 @@ config SNOWGLOBE
 	tristate "Snow globe in the web page"
 	depends on DOMIO
 	help
-	  A Christmas world that the web page draws, controlled through
-	  /sys/class/snowglobe/globe0: snow, wind, time of day, lights and
-	  more. See Documentation/ABI/testing/sysfs-class-snowglobe.
+	  A snow globe that the web page draws, as a circuit board or as a
+	  village, controlled through /sys/class/snowglobe/globe0: snow,
+	  wind, time of day, lights and more. See Documentation/ABI/testing/sysfs-class-snowglobe.
 
 config SNOWGLOBE_LEDS
 	bool "Lights of the tree as LED class devices"

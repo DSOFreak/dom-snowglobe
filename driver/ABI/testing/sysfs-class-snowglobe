@@ -21,6 +21,23 @@ Description:
 		went away. Writing 1 again tries at once. Takes everything that
 		kstrtobool() does.
 
+What:		/sys/class/snowglobe/globeN/mode
+Date:		December 2026
+KernelVersion:	7.3
+Contact:	Lucien Müller <lucien@mueller-embedded.ch>
+Description:
+		(RW) How the globe is drawn. Reading shows the choices with the
+		current one in brackets, e.g. "[raw] scene"; write one of them:
+
+		=====  ========================================================
+		raw    (default) A circuit board with LEDs and 7-segment
+		       displays. The name of the file is printed beside each
+		       part.
+		scene  A village in the mountains.
+		=====  ========================================================
+
+		All other values keep their meaning and are kept.
+
 What:		/sys/class/snowglobe/globeN/snow
 What:		/sys/class/snowglobe/globeN/wind
 What:		/sys/class/snowglobe/globeN/flake_size
