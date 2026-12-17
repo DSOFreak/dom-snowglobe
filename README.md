@@ -1,7 +1,8 @@
 # dom-snowglobe
 
-A Christmas world with snow in a web page, controlled from Linux through a real
-kernel driver. Linux runs in the same page, compiled to WebAssembly
+A snow globe in a web page, controlled from Linux through a real kernel driver.
+It looks like a circuit board with LEDs and 7-segment displays, or like a village
+in the mountains. Linux runs in the same page, compiled to WebAssembly
 (meta-mueller-embedded); the link between them is `linux-domio`.
 
     # cd /sys/class/snowglobe/globe0
@@ -9,6 +10,7 @@ kernel driver. Linux runs in the same page, compiled to WebAssembly
     # echo -60 > wind
     # echo "Hoi zäme" > message
     # echo heartbeat > /sys/class/leds/globe0:red:tree/trigger
+    # echo scene > mode
 
 | Directory | Contents |
 |---|---|
@@ -17,6 +19,31 @@ kernel driver. Linux runs in the same page, compiled to WebAssembly
 | `tools/` | `snowglobe`, a command line tool in shell, and an init script |
 | `preview/` | The scene without Linux, with sliders |
 | `tests/` | Tests, see below |
+
+## The board
+
+`mode` is `raw` after boot and `reset`: a circuit board. Each part shows the
+state of the driver, and the name of its file is printed beside it, with its
+range. On a small pane the ranges, reference designators and passive parts go
+first, the names stay.
+
+| Part | Shows |
+|---|---|
+| White LED matrix in the globe | `snow` (how many flakes), `wind` (drift), `speed`, `flake_size` (LEDs per flake), `snow_cover` (rows lit at the bottom, and the roof) |
+| Tree | `lights`, `twinkle`; the four colours are the light chains `globe0:{red,green,blue,amber}:tree` |
+| LED on the tree, in the house | `star`, `windows` |
+| LEDs over the chimney | `smoke`; they lean with the wind |
+| Two outer arcs, inner arc | `aurora`; `santa`, a light that runs across now and then |
+| Red 7-segment displays | `message` (runs if it is too long), `time_of_day` as hh:mm, `wind`, `snow`, `speed`, `flake_size` |
+| Green 7-segment displays | `shakes`, `clicks`, `fps`, as the driver has counted them; the last digits |
+| LEDs `red green blue amber` | brightness of each light chain |
+| LEDs `enable`, `connected`, `rx`, `tx` | the link: the driver keeps it only while enabled; `rx` and `tx` flash with each line |
+| Button | `shake`, with strength 60 |
+| Jumper | `mode` |
+
+`time_of_day` also sets the light in the room. The traces are laid by a small
+maze router (`router.ts`) for each size of the pane: two layers, 45 degrees, no
+crossings.
 
 ## From `echo` to a snowflake
 
@@ -53,18 +80,19 @@ What happens after `echo 80 > /sys/class/snowglobe/globe0/snow`:
    name must be known, the number in range. The page trusts the kernel as little
    as the kernel trusts the page.
 
-7. **`scene.ts`** notes 80 as the *target*. In each frame, every value moves a
-   bit towards its target, so the snow gets heavier within a second.
+7. **`scene.ts`** shows 80 on the display at once and notes it as the
+   *target*. In each frame, every value moves a bit towards its target, so the
+   snow gets heavier within a second.
 
-8. **`snow.ts`** now wants more flakes. It adds some above the upper edge, moves
-   all by gravity, wind and gusts, and copies one small picture per flake to a
-   canvas. When a flake reaches the ground, it lies there, fades, and starts
-   again from the top.
+8. **`board.ts`** now wants more flakes. It adds some above the globe and moves
+   all by gravity and wind. Each flake lights the LEDs of the matrix that are
+   near it; for each LED that is on, a small picture is copied to a canvas. In
+   the village, `snow.ts` does the same with real flakes.
 
-And back: a visitor grabs the globe and shakes it. `scene.ts` sends `shake 70`,
+And back: a visitor grabs the globe and shakes it, or presses the button on the board. `scene.ts` sends `shake 70`,
 the socket wakes the driver's wait queue entry (`snowglobe_wake()`, in atomic
 context, so it only kicks the work item), `snowglobe_receive()` parses the line,
-counts, and calls `sysfs_notify()`. A program that sleeps in `poll()` on
+counts, sends `count shakes 1` back for the display, and calls `sysfs_notify()`. A program that sleeps in `poll()` on
 `shakes` wakes up. `tests/wait-attr.c` shows how such a program looks.
 
 The whole link is text, described at the top of `driver/snowglobe.c`. Either end
@@ -81,6 +109,10 @@ on up to 10 s, and begins with everything it knows:
     set snow 80
     ...
     led amber 255
+    count shakes 3
+    ...
+    set message Merry Christmas
+    set mode raw
     start
 
 `start` tells the page that the state is complete, so it appears at once as it
@@ -92,6 +124,7 @@ same case: `echo 1 > enable` in the init script never waits.
 `driver/ABI/testing/sysfs-class-snowglobe` describes them in the format of the
 kernel. In short:
 
+- `mode`: `raw` or `scene`; reads as `[raw] scene`, like the trigger of an LED
 - `snow wind flake_size speed time_of_day lights twinkle star windows
   snow_cover smoke aurora santa message`: the world, read and write
 - `enable`: on and off; `reset`: defaults; `shake`: 1 to 100
@@ -105,11 +138,12 @@ kernel. In short:
 `snowglobe help` lists its commands. It only reads and writes these files:
 
     snowglobe                         all values
+    snowglobe mode scene              the village; mode raw: the board
     snowglobe set wind 40 time_of_day 17:30
     snowglobe message Frohe Weihnachten
     snowglobe led all activity        the tree shows the load
     snowglobe watch echo "Hey!"       runs a command at each shake
-    snowglobe demo                    a tour
+    snowglobe demo                    a tour of both modes
 
 ## Build
 

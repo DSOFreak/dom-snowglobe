@@ -34,7 +34,7 @@ function context(): object {
 	const check = (name: string, args: unknown[]) => {
 		for (const a of args) if ((typeof a === "number" && !Number.isFinite(a)) || (typeof a === "string" && a.includes("NaN"))) throw new Error(`${name}(${args})`);
 	};
-	const own: Record<string | symbol, unknown> = { measureText: (s: string) => ({ width: s.length * 9 }) };
+	const own: Record<string | symbol, unknown> = { measureText: (s: string) => ({ width: s.length * 9 }), getTransform: () => ({ a: 1 }) };
 	return new Proxy(own, {
 		get: (_, name) => name in own ? own[name] : (...args: unknown[]) => {
 			check(String(name), args);

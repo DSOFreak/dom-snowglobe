@@ -37,6 +37,12 @@ for range in snow:0:100 wind:-100:100 flake_size:1:10 speed:0:400 time_of_day:0:
 	is "$name is unchanged" "$max" "$(get $name)"
 done
 
+is "mode" "-rw-r--r--" "$(ls -l $G/mode | cut -c1-10)"
+is "mode takes scene" "" "$(put mode scene)"
+is "mode reads scene" "raw [scene]" "$(get mode)"
+for value in "" x rawx ra "raw scene" "[raw]" 0; do is "mode refuses '$value'" "$INVALID" "$(put mode "$value")"; done
+is "mode is unchanged" "raw [scene]" "$(get mode)"
+
 is "enable refuses 2" "$INVALID" "$(put enable 2)"
 is "enable is unchanged" 1 "$(get enable)"
 
@@ -61,6 +67,7 @@ done
 
 is "reset refuses 0" "$INVALID" "$(put reset 0)"
 is "reset" "" "$(put reset 1)"
+is "reset returns to raw" "[raw] scene" "$(get mode)"
 is "reset sets the defaults" "45 12 4 100 1260 Merry Christmas" \
 	"$(get snow) $(get wind) $(get flake_size) $(get speed) $(get time_of_day) $(get message)"
 

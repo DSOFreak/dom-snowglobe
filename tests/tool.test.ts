@@ -27,7 +27,7 @@ beforeEach(() => {
 	rmSync(globe, { recursive: true, force: true });
 	mkdirSync(globe);
 	for (const [name, v] of Object.entries(PARAMS)) writeFileSync(join(globe, name), `${v[2]}\n`);
-	for (const [name, v] of Object.entries({ enable: 0, connected: 1, shakes: 3, clicks: 2, fps: 30, message: "Hello  you", shake: "", reset: "" }))
+	for (const [name, v] of Object.entries({ enable: 0, connected: 1, shakes: 3, clicks: 2, fps: 30, message: "Hello  you", mode: "[raw] scene", shake: "", reset: "" }))
 		writeFileSync(join(globe, name), `${v}\n`);
 	for (const colour of ["red", "green", "blue", "amber"]) {
 		mkdirSync(`${leds}:${colour}:tree`, { recursive: true });
@@ -71,8 +71,39 @@ test("set and get", () => {
 	assert.equal(read("message"), "Two words $HOME");
 });
 
+test("mode", () => {
+	assert.equal(run("get", "mode").out, "raw");
+	assert.match(run("status").out, /^mode +raw$/m);
+	assert.equal(run("mode", "scene").status, 0);
+	assert.equal(read("mode"), "scene");
+	writeFileSync(join(globe, "mode"), "raw [scene]\n");
+	assert.equal(run("get", "mode").out, "scene");
+	run("set", "mode", "raw", "wind", "3");
+	assert.equal(read("mode"), "raw");
+	assert.equal(read("wind"), "3");
+});
+
+test("the demo shows both modes and puts everything back", () => {
+	// Without its pauses
+	const bin = join(dir, "bin");
+	mkdirSync(bin, { recursive: true });
+	writeFileSync(join(bin, "sleep"), "#!/bin/sh\n", { mode: 0o755 });
+	writeFileSync(join(globe, "mode"), "raw [scene]\n");
+	writeFileSync(join(globe, "wind"), "-7\n");
+	for (const colour of ["red", "green", "blue", "amber"]) rmSync(`${leds}:${colour}:tree/trigger`);
+	const r = spawnSync("sh", [join(import.meta.dirname, "../tools/snowglobe"), "demo"], {
+		encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, SNOWGLOBE: globe, SNOWGLOBE_LEDS: leds }, timeout: 20000,
+	});
+	assert.equal(r.status, 0, r.stderr);
+	assert.ok(r.stdout.indexOf("on a board") >= 0 && r.stdout.indexOf("on a board") < r.stdout.indexOf("as a village"));
+	assert.equal(r.stdout.match(/^A storm$/gm)?.length, 2);
+	assert.equal(read("mode"), "scene");
+	assert.equal(read("wind"), "-7");
+	assert.equal(read("message"), "Hello  you");
+});
+
 test("errors", () => {
-	for (const args of [["set", "nonsense", "1"], ["set", "wind"], ["set"], ["set", "../enable", "1"], ["set", "enable", "1"], ["get"], ["get", "nothing"], ["led", "pink", "1"], ["led", "red"], ["led", "red", "nonsense"], ["fly"]]) {
+	for (const args of [["set", "nonsense", "1"], ["set", "wind"], ["set"], ["set", "../enable", "1"], ["set", "enable", "1"], ["get"], ["get", "nothing"], ["led", "pink", "1"], ["led", "red"], ["led", "red", "nonsense"], ["mode"], ["mode", "raw", "scene"], ["fly"]]) {
 		const r = run(...args);
 		assert.notEqual(r.status, 0, args.join(" "));
 		assert.notEqual(r.err, "", args.join(" "));

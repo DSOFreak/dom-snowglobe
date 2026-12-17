@@ -6,7 +6,22 @@ import { pathToFileURL } from "node:url";
 import { Browser, sleep } from "./browser.ts";
 
 const [preview, out, ...only] = process.argv.slice(2);
-const shots: Record<string, [w: number, h: number, options: string, wait?: number]> = {
+const shots: Record<string, [w: number, h: number, options: string, wait?: number, scale?: number]> = {
+	raw: [700, 850, "mode=raw"],
+	rawwide: [900, 700, "mode=raw"],
+	rawsmall: [390, 500, "mode=raw"],
+	rawtall: [390, 800, "mode=raw"],
+	rawstorm: [700, 850, "mode=raw&snow=100&wind=90&flake_size=6&snow_cover=100"],
+	raw2x: [700, 850, "mode=raw", 3000, 2],
+	rawday: [700, 850, "mode=raw&time_of_day=720&snow=25&wind=-40"],
+	rawoff: [700, 850, "mode=raw&lights=0&star=0&windows=0&aurora=0&smoke=0&snow=0&snow_cover=0&santa=0"],
+	rawbig: [1200, 700, "mode=raw&message=Frohe%20Weihnachten%20und%20ein%20gutes%20neues%20Jahr%20ihr%20Lieben!"],
+	rawnarrow: [215, 850, "mode=raw"],
+	rawlow: [390, 320, "mode=raw"],
+	rawhalf: [300, 700, "mode=raw"],
+	rawphone: [390, 400, "mode=raw"],
+	rawflat: [1600, 300, "mode=raw"],
+	rawhuge: [1600, 1200, "mode=raw&santa=1", 4300],
 	night: [700, 850, ""],
 	small: [390, 400, ""],
 	day: [700, 850, "time_of_day=720&snow=25"],
@@ -25,10 +40,10 @@ const shots: Record<string, [w: number, h: number, options: string, wait?: numbe
 };
 mkdirSync(out!, { recursive: true });
 const browser = await Browser.start(["--force-color-profile=srgb"]);
-for (const [name, [w, h, options, wait]] of Object.entries(shots)) {
+for (const [name, [w, h, options, wait, scale]] of Object.entries(shots)) {
 	if (only.length && !only.includes(name)) continue;
-	await browser.size(w, h);
-	await browser.open(`${pathToFileURL(resolve(preview!))}#controls=0&${options}`);
+	await browser.size(w, h, scale);
+	await browser.open(`${pathToFileURL(resolve(preview!))}#controls=0&${options.includes("mode=") ? "" : "mode=scene&"}${options}`);
 	await sleep(wait ?? 3000);
 	await browser.screenshot(`${out}/${name}.png`);
 }

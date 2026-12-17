@@ -7,6 +7,7 @@ import { after, before, test } from "node:test";
 import { Browser, sleep } from "./browser.ts";
 
 const url = `file://${join(import.meta.dirname, "../build/preview.html")}#controls=0`;
+const village = `${url}&mode=scene`;
 let browser: Browser;
 const shot = async (name: string) => process.env.SHOTS && browser.screenshot(join(process.env.SHOTS, `${name}.png`));
 const log = () => browser.eval("preview.log.splice(0).filter((l) => !l.startsWith('fps'))");
@@ -28,7 +29,7 @@ async function light(x0: number, y0: number, x1: number, y1: number): Promise<nu
 before(async () => {
 	browser = await Browser.start();
 	await browser.size(700, 850);
-	await browser.open(url);
+	await browser.open(village);
 	await sleep(1500);
 });
 after(() => browser?.stop());
@@ -138,7 +139,7 @@ test("off, and on again before it has disappeared", async () => {
 
 test("with reduced motion nothing moves, but changes show", async () => {
 	await browser.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
-	await browser.open(url);
+	await browser.open(village);
 	await sleep(800);
 	const picture = () => browser.eval("[...document.querySelectorAll('#background canvas')].map((c) => c.toDataURL()).join()");
 	const a = await picture();
@@ -149,7 +150,79 @@ test("with reduced motion nothing moves, but changes show", async () => {
 	await sleep(300);
 	assert.ok((await picture()) !== a);
 	assert.ok(await light(0, 0, 100, 30) > 130);
-	await browser.send("Emulation.setEmulatedMedia", { features: [] });
+	await browser.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+});
+
+test("the board: every parameter changes what it shows", async () => {
+	await browser.size(700, 850);
+	await browser.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+	await browser.open(url);
+	await sleep(1000);
+	assert.equal(await browser.eval("document.querySelectorAll('#background canvas').length"), 3);
+	/** The LEDs alone, and the displays alone: the second and third canvas. */
+	const parts = () => browser.eval("[...document.querySelectorAll('#background canvas')].slice(1).map((c) => c.toDataURL())");
+	for (const [line, lights, displays] of [
+		["set snow 90", true, true], ["set wind -55", true, true], ["set flake_size 9", true, true], ["set speed 250", false, true],
+		["set time_of_day 600", false, true], ["set lights 40", true, false], ["set star 10", true, false], ["set windows 0", true, false],
+		["set snow_cover 10", true, false], ["set smoke 100", true, false], ["set aurora 10", true, false], ["set santa 0", true, false],
+		["set message Hoi", false, true], ["led red 0", true, true], ["count shakes 12", false, true], ["count clicks 7", false, true], ["count fps 11", false, true],
+	] as const) {
+		const before = await parts();
+		await send(line);
+		await sleep(150);
+		const after = await parts();
+		assert.equal(after[1] !== before[1], lights, `${line}: LEDs`);
+		assert.equal(after[0] !== before[0], displays, `${line}: displays`);
+	}
+	await shot("board-still");
+	await browser.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+});
+
+test("the board: only its button shakes", async () => {
+	await browser.open(url);
+	await sleep(1000);
+	await log();
+	await browser.mouse("mousePressed", 350, 425);
+	await browser.mouse("mouseReleased", 350, 425);
+	await sleep(100);
+	assert.deepEqual(await log(), ["click 500 500"]);
+	await browser.mouse("mouseMoved", 651, 546);
+	assert.equal(await browser.eval("document.querySelector('#background > *').style.cursor"), "pointer");
+	await browser.mouse("mousePressed", 651, 546);
+	await sleep(100);
+	await shot("board-pressed");
+	await browser.mouse("mouseReleased", 651, 546);
+	await sleep(100);
+	assert.deepEqual(await log(), ["click 930 642", "shake 60"]);
+	await sleep(250);
+	await shot("board-shake");
+});
+
+test("from one mode to the other and back", async () => {
+	const canvases = () => browser.eval("document.querySelectorAll('#background canvas').length");
+	await send("set mode scene");
+	await sleep(450);
+	assert.equal(await canvases(), 7, "both while one fades in");
+	await shot("between");
+	await sleep(1000);
+	assert.equal(await canvases(), 4);
+	for (let i = 0; i < 6; i++) {
+		await send(`set mode ${i % 2 ? "scene" : "raw"}`);
+		await sleep(60);
+	}
+	await send("set mode raw");
+	await sleep(1500);
+	assert.equal(await canvases(), 3);
+});
+
+test("the board in every size", async () => {
+	for (const [w, h, scale] of [[900, 700, 1], [390, 500, 3], [390, 800, 2], [80, 60, 1], [1600, 300, 1], [320, 1200, 2], [2560, 1440, 2], [700, 850, 1]] as const) {
+		await browser.size(w, h, scale);
+		await sleep(900);
+		for (const [cw, ch] of await browser.eval("[...document.querySelectorAll('#background canvas')].map((c) => [c.width, c.height])"))
+			assert.ok(cw > 0 && cw * ch <= 3.7e6, `${w}x${h}: ${cw}x${ch}`);
+		await shot(`board-${w}x${h}@${scale}`);
+	}
 });
 
 test("no errors, nothing loaded, nothing against the policy", async () => {

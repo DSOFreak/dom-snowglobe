@@ -81,7 +81,9 @@ test("the driver alone", async (t) => {
 		assert.ok(lines.includes("set snow 77"));
 		assert.ok(lines.includes("set message Grüezi ❄"));
 		assert.ok(lines.includes("led amber 255"));
-		assert.equal(lines.length, 1 + 13 + 1 + 4 + 1);
+		assert.ok(lines.includes("set mode raw"));
+		assert.ok(lines.includes("count shakes 0"));
+		assert.equal(lines.length, 1 + 13 + 4 + 3 + 1 + 1 + 1);
 		await until(`cat ${G}/connected`, "1");
 	});
 
@@ -92,12 +94,24 @@ test("the driver alone", async (t) => {
 		assert.equal(await browser.eval("text"), "set snow 12\nshake 40\n");
 	});
 
+	await t.test("the mode, and back with reset", async () => {
+		await browser.eval("globalThis.text = ''");
+		await guest.run(`echo scene > ${G}/mode; echo scene > ${G}/mode`);
+		await browser.until("text !== ''");
+		assert.equal(await browser.eval("text"), "set mode scene\n");
+		assert.equal(await guest.run(`cat ${G}/mode; echo 1 > ${G}/reset; cat ${G}/mode`), "raw [scene]\n[raw] scene");
+		await browser.until("text.includes('set mode raw\\n')");
+		await guest.run(`echo 12 > ${G}/snow`);
+	});
+
 	await t.test("counts events, also in pieces, and ignores the rest", async () => {
 		await browser.eval(`say("shake 50\\nclick 500 500\\nfps 24\\nsha")`);
 		await browser.eval(`say("ke 1\\n")`);
 		await browser.eval(`say("shake 0\\nshake 101\\nshake\\nshake 5 5\\nshake 9999999999999\\nclick 1\\nclick 1001 5\\nfps -1\\n\\n" + "shake 5 ".repeat(20000) + "\\n" + "\\0shake 5\\n")`);
 		await browser.eval(`say("click 0 1000\\n")`);
 		await until(`cat ${G}/shakes ${G}/clicks ${G}/fps`, "2\n2\n24");
+		// The page gets the numbers back, for its displays
+		for (const line of ["count shakes 2", "count clicks 2", "count fps 24"]) await browser.until(`text.includes(${JSON.stringify(`${line}\n`)})`);
 	});
 
 	await t.test("survives a flood from the page", async () => {
@@ -149,7 +163,8 @@ test("the init script has switched the globe on", async () => {
 	await browser.open(`file://${html}`);
 	await guest.boot();
 	await until(`cat ${G}/connected`, "1");
-	assert.equal(await scene("scene.querySelectorAll('canvas').length"), 4);
+	assert.equal(await scene("scene.querySelectorAll('canvas').length"), 3);
+	assert.match(await scene("scene.getAttribute('aria-label')"), /circuit board/);
 	assert.match(await scene("scene.getAttribute('aria-label')"), /Merry Christmas/);
 	assert.equal(await guest.run("/etc/init.d/snowglobe status"), "snowglobe is on");
 	await sleep(1500);
@@ -174,7 +189,41 @@ test("the tool", async () => {
 	await guest.run("snowglobe reset");
 });
 
-test("a click and a drag shake the globe, and Linux hears of it", async () => {
+test("the modes", async () => {
+	await guest.run("snowglobe mode scene");
+	await browser.until(`document.querySelector(".background > [role=img]").getAttribute("aria-label").includes("village")`);
+	await browser.until("document.querySelectorAll('.background canvas').length === 4", 3000);
+	await sleep(500);
+	await shot("linux-scene");
+	await guest.run("snowglobe reset");
+	await browser.until("document.querySelectorAll('.background canvas').length === 3", 3000);
+	assert.equal(await guest.run("snowglobe get mode"), "raw");
+});
+
+test("the button on the board shakes it, a click beside it does not", async () => {
+	const count = async () => (await guest.run(`cat ${G}/clicks ${G}/shakes`)).split("\n").map(Number);
+	const [clicks, shakes] = await count() as [number, number];
+	const box = await scene("(({ x, y, width, height }) => ({ x, y, width, height }))(scene.getBoundingClientRect())");
+	await browser.mouse("mousePressed", box.x + box.width / 2, box.y + box.height * 0.4);
+	await browser.mouse("mouseReleased", box.x + box.width / 2, box.y + box.height * 0.4);
+	await until(`cat ${G}/clicks ${G}/shakes`, `${clicks + 1}\n${shakes}`);
+	// The pointer says where the button is
+	let found = false;
+	for (let y = box.y + box.height * 0.5; y < box.y + box.height * 0.8 && !found; y += 25)
+		for (let x = box.x + box.width * 0.8; x < box.x + box.width && !found; x += 25) {
+			await browser.mouse("mouseMoved", x, y);
+			if (!(found = (await scene("scene.style.cursor")) === "pointer")) continue;
+			await browser.mouse("mousePressed", x, y);
+			await browser.mouse("mouseReleased", x, y);
+		}
+	assert.ok(found);
+	await until(`cat ${G}/clicks ${G}/shakes`, `${clicks + 2}\n${shakes + 1}`);
+	await shot("linux-raw-shaken");
+});
+
+test("a click and a drag shake the village, and Linux hears of it", async () => {
+	await guest.run("snowglobe mode scene");
+	await browser.until("document.querySelectorAll('.background canvas').length === 4", 3000);
 	const count = async () => (await guest.run(`cat ${G}/clicks ${G}/shakes`)).split("\n").map(Number);
 	const [clicks, shakes] = await count() as [number, number];
 	const box = await scene("(({ x, y, width, height }) => ({ x, y, width, height }))(scene.getBoundingClientRect())");

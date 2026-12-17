@@ -2,7 +2,7 @@
 
 ## Goal
 
-A Christmas world in the IO-DOM of the page, which Linux controls like a piece
+A snow globe in the IO-DOM of the page, which Linux controls like a piece
 of hardware: a class device with attributes in sysfs, LEDs, events with
 `poll()`. Pretty enough to leave running, simple enough to read the driver in an
 evening. The interfaces are those of `../PLAN.md`.
@@ -22,9 +22,13 @@ evening. The interfaces are those of `../PLAN.md`.
                            link.ts     lines, checked
                                |
                            scene.ts    targets, eased values, shaking
+                      mode raw |  mode scene
                      __________|__________________
-                     scenery.ts   aurora   snow.ts, lights, smoke, sleigh
-                     on change    8 fps    up to 30 fps
+                     board.ts              village.ts
+                       board-layout.ts       scenery.ts
+                       router.ts             snow.ts
+                       board-paint.ts        sprites.ts
+                       segments.ts
 
 ### Driver
 
@@ -41,6 +45,11 @@ evening. The interfaces are those of `../PLAN.md`.
 - **One table** for the parameters (name, range, default) and one pair of
   functions. A new parameter is one line here and one in `link.ts`; a test
   compares both tables.
+- **`mode` is state like the rest**, so the page never decides what it looks
+  like. Reading shows the choices with brackets, `[raw] scene`, as triggers of
+  LEDs and I/O schedulers do: who runs `cat mode` sees what else there is.
+- **Counters go back to the page** (`count shakes 3`). The displays of the board
+  show what the driver has, not what the page believes.
 - **A spinlock**, because LED triggers call from timers.
 - `shake` is an event, not state. Without a page it fails with `ENOTCONN`
   rather than shaking the globe minutes later.
@@ -55,8 +64,11 @@ the tree without any code here. They are a Kconfig option of their own
 stays as the common dimmer. Star and windows are plain attributes: they are
 scenery, not signals.
 
-### Scene
+### Page
 
+- One scene with the state, time, pointer and adaption, and two views that only
+  draw (`view.ts`). A change of the mode builds the other view, fades it in over
+  the old one within a second, and drops the old one.
 - Canvas 2D, everything drawn in code, no libraries, no files, no `eval`.
 - The main thread also runs Linux. So the static picture is painted only when
   something in it changes and is faded in by the compositor; only snow, lights,
@@ -69,8 +81,25 @@ scenery, not signals.
   clock, through dusk and dawn.
 - Fresh snow adds to `snow_cover` and falls off at a shake, so shaking has an
   effect also without falling snow.
-- The scene is 26 px larger than the pane on each side and can move when it is
+- The view is 26 px larger than the pane on each side and can move when it is
   dragged or shaken.
+
+### Board
+
+- The aim is a board that could exist, with the globe as its centre: a ring of
+  bare gold, a tree whose branches are traces, an LED matrix as the air. No
+  display can show text except with seven segments.
+- **The print explains it.** Names of files are bold, ranges are not; nobody
+  needs a legend. The names have at least 10 px. `tests/link.test.ts` checks that
+  every attribute is printed at every size.
+- Three canvases: the board with everything off (painted once per size), the
+  displays and single LEDs (drawn when they change), the LEDs in the globe (in
+  each frame, only those that are lit).
+- Digits show the value itself, LEDs the eased one.
+- Only the button shakes; a click elsewhere is only counted. Dragging the board
+  to and fro shakes it as it does the village.
+- Laying the traces takes 20 to 100 ms, so while the pane is dragged to another
+  size it is done less often the longer it takes.
 
 ## Steps
 
@@ -80,15 +109,16 @@ scenery, not signals.
 4. [x] Tests in Node and in Chromium
 5. [x] Switch to `dom_link` of `linux-domio`, build the complete image
 6. [x] Tests with Linux, measurements
-7. [ ] Integration in meta-mueller-embedded: `SRCREV`, recipe for the tool
+7. [x] Integration in meta-mueller-embedded: `SRCREV`, recipe for the tool
        (README.md), `IO_DOM_SNOWGLOBE = "1"`, login message
+8. [x] `mode`, the circuit board as the default
 
 ## Tests
 
 | Command | What |
 |---|---|
-| `make test` | Protocol in pieces and with garbage, scene against a fake vsock and document at all extremes, tool and init script against a fake sysfs |
-| `make test-scene` | Chromium: click, drag, shake, sizes from 80x60 to 2560x1440, reduced motion, content security policy |
+| `make test` | Protocol in pieces and with garbage, both views against a fake vsock and document at all extremes, print and displays of the board at many sizes, the router, 7-segment characters, tool and init script against a fake sysfs |
+| `make test-scene` | Chromium: click, drag, shake, sizes from 80x60 to 2560x1440, reduced motion, each parameter changes the board, its button, change of the mode, content security policy |
 | `make test-linux` | The built page. With the test as the page: late connect, complete state, coalescing, flood, garbage, reconnect after close and reset, a page that does not read, parking. With the scene: `tests/driver.sh` (ranges, bad values, concurrent writers, LEDs, off and on), tool, mouse, `poll()`, removed scene, reboot, reload |
 
 `poll()` is tested with `tests/wait-attr.c`, compiled for the guest and named by
