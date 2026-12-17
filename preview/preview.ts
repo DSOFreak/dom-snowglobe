@@ -11,7 +11,7 @@ controls.hidden = options.get("controls") === "0";
 let send = (_line: string) => {};
 let connect = () => {};
 const log: string[] = [];
-/** The driver sends back what it has counted. */
+/** The driver sends back what it has counted (not with count=0). */
 const counts = { shakes: 0, clicks: 0, fps: 0 };
 
 attachSnowglobe({
@@ -28,7 +28,7 @@ attachSnowglobe({
 						log.push(line);
 						const [name, value] = line.split(" ");
 						const count = COUNTS.find((c) => c === name || c === `${name}s`);
-						if (count) send(`count ${count} ${(counts[count] = count === "fps" ? Number(value) : counts[count] + 1)}`);
+						if (count && options.get("count") !== "0") send(`count ${count} ${(counts[count] = count === "fps" ? Number(value) : counts[count] + 1)}`);
 					}
 					console.log(text.trim());
 				},

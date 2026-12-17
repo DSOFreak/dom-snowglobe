@@ -156,7 +156,8 @@ test("with reduced motion nothing moves, but changes show", async () => {
 test("the board: every parameter changes what it shows", async () => {
 	await browser.size(700, 850);
 	await browser.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
-	await browser.open(url);
+	// Only what the test sends shall change a display
+	await browser.open(`${url}&count=0`);
 	await sleep(1000);
 	assert.equal(await browser.eval("document.querySelectorAll('#background canvas').length"), 3);
 	/** The LEDs alone, and the displays alone: the second and third canvas. */
