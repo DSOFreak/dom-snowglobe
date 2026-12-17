@@ -398,14 +398,14 @@ function branding(c: Ctx, l: BoardLayout): void {
 	print(c, "Linux driver + page", x, y + 60, l.about, false, "left");
 	const { qr } = l;
 	if (!qr) return;
-	// Print with the code left out of it; the edge of four modules belongs to it
+	// Print on the board like the text, so it is light on dark. The free edge of four
+	// modules belongs to the code
 	// A module is a whole number of pixels, or cameras cannot read it
 	const { a, e, f } = c.getTransform();
 	const module = Math.max(1, Math.round((qr.size / (QR.length + 8)) * a)) / a;
 	const size = module * (QR.length + 8);
 	const left = (Math.round((qr.x + qr.size - size) * a + e) - e) / a, top = (Math.round(qr.y * a + f) - f) / a;
-	box(c, left, top, size, size, 2, SILK);
-	c.fillStyle = "#08321f";
+	c.fillStyle = SILK;
 	c.beginPath();
 	for (const [row, bits] of QR.entries()) for (let column = 0; column < QR.length; column++)
 		if (bits & (1 << (QR.length - 1 - column))) c.rect(left + (column + 4) * module, top + (row + 4) * module, module, module);
