@@ -21,7 +21,7 @@ let guest: Guest;
 
 const shot = async (name: string) => process.env.SHOTS && browser.screenshot(join(process.env.SHOTS, `${name}.png`));
 const scene = (expression: string) => browser.eval(`(() => {
-	const scene = document.querySelector(".background > [role=img]");
+	const scene = document.querySelector(".background > [role=group]");
 	return ${expression};
 })()`);
 /** Wait until a command in the guest prints this. */
@@ -114,6 +114,15 @@ test("the driver alone", async (t) => {
 		for (const line of ["count shakes 2", "count clicks 2", "count fps 24"]) await browser.until(`text.includes(${JSON.stringify(`${line}\n`)})`);
 	});
 
+	await t.test("the page can ask for a mode, and gets it from the driver", async () => {
+		await browser.eval(`text = ""; say("mode nonsense\\nmode\\nmode scene x\\nmode raw\\nmode scene\\n")`);
+		await until(`cat ${G}/mode`, "raw [scene]");
+		await browser.until("text.includes('set mode scene\\n')");
+		assert.equal(await browser.eval("text"), "set mode scene\n");
+		await browser.eval(`say("mode raw\\n")`);
+		await until(`cat ${G}/mode`, "[raw] scene");
+	});
+
 	await t.test("survives a flood from the page", async () => {
 		await browser.eval(`say("shake 5\\n".repeat(20000))`);
 		await until(`cat ${G}/shakes`, "20002");
@@ -181,7 +190,7 @@ test("the tool", async () => {
 	assert.match(await guest.run("snowglobe"), /^connected +1$/m);
 	await guest.run("snowglobe set wind 40 time_of_day 17:30; snowglobe message Hoi zäme");
 	assert.equal(await guest.run(`cat ${G}/wind ${G}/time_of_day ${G}/message`), "40\n1050\nHoi zäme");
-	await browser.until(`document.querySelector(".background > [role=img]").getAttribute("aria-label").includes("Hoi zäme")`);
+	await browser.until(`document.querySelector(".background > [role=group]").getAttribute("aria-label").includes("Hoi zäme")`);
 	assert.match(await guest.run("snowglobe set wind 400"), /'400' is not a value for wind/);
 	await guest.run("snowglobe led red heartbeat");
 	assert.match(await guest.run("cat /sys/class/leds/globe0:red:tree/trigger"), /\[heartbeat\]/);
@@ -191,13 +200,23 @@ test("the tool", async () => {
 
 test("the modes", async () => {
 	await guest.run("snowglobe mode scene");
-	await browser.until(`document.querySelector(".background > [role=img]").getAttribute("aria-label").includes("village")`);
+	await browser.until(`document.querySelector(".background > [role=group]").getAttribute("aria-label").includes("village")`);
 	await browser.until("document.querySelectorAll('.background canvas').length === 4", 3000);
 	await sleep(500);
 	await shot("linux-scene");
 	await guest.run("snowglobe reset");
 	await browser.until("document.querySelectorAll('.background canvas').length === 2", 3000);
 	assert.equal(await guest.run("snowglobe get mode"), "raw");
+});
+
+test("the switch in the page sets the mode in Linux", async () => {
+	for (const mode of ["raw [scene]", "[raw] scene"]) {
+		const box = await browser.eval("(({ x, y, width, height }) => ({ x, y, width, height }))(document.querySelector('.background [role=switch]').getBoundingClientRect())");
+		await browser.mouse("mousePressed", box.x + box.width / 2, box.y + box.height / 2);
+		await browser.mouse("mouseReleased", box.x + box.width / 2, box.y + box.height / 2);
+		await until(`cat ${G}/mode`, mode);
+		await sleep(1200);
+	}
 });
 
 test("the button on the board shakes it, a click beside it does not", async () => {
@@ -268,7 +287,7 @@ test("the page side goes away and comes back", async () => {
 	await until(`cat ${G}/connected`, "1");
 	await guest.run(`echo 12:34 > /dev/null; snowglobe message Still here`);
 	await browser.eval(`document.querySelector(".background").replaceChildren()`);
-	await browser.until(`document.querySelector(".background > [role=img]")?.getAttribute("aria-label")?.includes("Still here")`, 10000);
+	await browser.until(`document.querySelector(".background > [role=group]")?.getAttribute("aria-label")?.includes("Still here")`, 10000);
 	await until(`cat ${G}/connected`, "1");
 });
 

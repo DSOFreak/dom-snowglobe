@@ -36,7 +36,9 @@ Description:
 		scene  A village in the mountains.
 		=====  ========================================================
 
-		All other values keep their meaning and are kept.
+		All other values keep their meaning and are kept. A visitor
+		can change it with the switch in the page; poll() then
+		returns.
 
 What:		/sys/class/snowglobe/globeN/snow
 What:		/sys/class/snowglobe/globeN/wind

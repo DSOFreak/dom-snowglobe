@@ -7,6 +7,9 @@ import type { State, Values } from "./link.ts";
 /** A view is larger than the pane by this much on each side, to have room to move. */
 export const MARGIN = 26;
 
+/** The terminal lies to the left of the pane, or above it on a narrow page. */
+export type Side = "left" | "top";
+
 export interface World {
 	/** As the driver has sent it. */
 	state: State;
@@ -23,6 +26,8 @@ export interface World {
 	/** 0..1, how much the machine can afford. */
 	quality: number;
 	dpr: number;
+	/** Where Linux is: the cable of the board comes from there. */
+	side: Side;
 }
 
 export interface View {
@@ -43,6 +48,8 @@ export interface View {
 	push(dx: number, dy: number): void;
 	/** `santa` was written. */
 	santa(): void;
+	/** A line came from the driver (rx) or went to it (tx). */
+	signal(way: "rx" | "tx"): void;
 	/** Is there a button at this place? */
 	button(x: number, y: number): boolean;
 	/** Show the button pressed or not. */

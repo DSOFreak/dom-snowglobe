@@ -6,6 +6,8 @@ import { type Connection, attachSnowglobe } from "../page/scene.ts";
 
 const controls = document.getElementById("controls")!;
 const options = new URLSearchParams(location.hash.slice(1));
+// The place of the terminal: the cable of the board comes from there
+document.body.style.paddingLeft = `${Number(options.get("terminal") ?? 0)}px`;
 controls.hidden = options.get("controls") === "0";
 
 let send = (_line: string) => {};
@@ -27,6 +29,7 @@ attachSnowglobe({
 					for (const line of text.trim().split("\n")) {
 						log.push(line);
 						const [name, value] = line.split(" ");
+						if (name === "mode") send(`set ${line}`);
 						const count = COUNTS.find((c) => c === name || c === `${name}s`);
 						if (count && options.get("count") !== "0") send(`count ${count} ${(counts[count] = count === "fps" ? Number(value) : counts[count] + 1)}`);
 					}

@@ -15,6 +15,7 @@
 import { Board } from "./board.ts";
 import { type Command, type Connection, LEDS, type Mode, type Param, PORT, Reporter, type Vsock, commands, defaultState } from "./link.ts";
 import { clamp } from "./palette.ts";
+import { ModeSwitch } from "./switch.ts";
 import { MARGIN, type View, type World } from "./view.ts";
 import { Village } from "./village.ts";
 
@@ -57,6 +58,7 @@ class Scene {
 		still: this.#still.matches,
 		quality: 1,
 		dpr: devicePixelRatio,
+		side: "left",
 	};
 	#started = false;
 	#gone = false;
@@ -64,6 +66,7 @@ class Scene {
 	#root = document.createElement("div");
 	/** Holds the views, moves in a shake. */
 	#stage = document.createElement("div");
+	#switch = new ModeSwitch((mode) => this.#tell(`mode ${mode}`));
 	#view: View | undefined;
 	#mode: Mode | undefined;
 	/** The view that the current one is faded in over. */
@@ -98,9 +101,9 @@ class Scene {
 		this.#onGone = gone;
 		this.#root.style.cssText = "position:absolute;inset:0;overflow:hidden;opacity:0;cursor:grab;touch-action:none;" +
 			"user-select:none;-webkit-user-select:none;background:#14191d;contain:strict";
-		this.#root.setAttribute("role", "img");
+		this.#root.setAttribute("role", "group");
 		this.#stage.style.cssText = `position:absolute;inset:-${MARGIN}px;pointer-events:none`;
-		this.#root.append(this.#stage);
+		this.#root.append(this.#stage, this.#switch.element);
 		if (getComputedStyle(background).position === "static") background.style.position = "relative";
 		background.append(this.#root);
 
@@ -144,6 +147,14 @@ class Scene {
 				this.#shake(command.strength / 100);
 				break;
 		}
+		this.#view?.signal("rx");
+		this.#wake();
+	}
+
+	/** Say something to the driver. */
+	#tell(line: string): void {
+		this.#report(line);
+		this.#view?.signal("tx");
 		this.#wake();
 	}
 
@@ -156,6 +167,7 @@ class Scene {
 		const { mode } = this.#world.state;
 		if (mode === this.#mode) return;
 		this.#mode = mode;
+		this.#switch.show(mode);
 		this.#old?.element.remove();
 		const old = (this.#old = this.#view);
 		const view = (this.#view = VIEWS[mode](this.#world));
@@ -235,7 +247,8 @@ class Scene {
 		const dt = still ? 0 : (real * world.now.speed) / 100;
 		world.time += dt;
 		const painted = view.draw(dt);
-		this.#frames++;
+		// A board that only blinks has no frame rate, and telling it would make it blink
+		if (!still) this.#frames++;
 		if (this.#root.style.opacity !== "1") {
 			this.#root.style.transition = "opacity 1.2s ease-out";
 			this.#root.style.opacity = "1";
@@ -278,7 +291,7 @@ class Scene {
 		if (!this.#started) return;
 		const fps = Math.round((this.#frames * 1000) / REPORT_MS);
 		this.#frames = 0;
-		if (fps !== this.#reported) this.#report(`fps ${fps}`);
+		if (fps !== this.#reported) this.#tell(`fps ${fps}`);
 		this.#reported = fps;
 	}
 
@@ -320,6 +333,8 @@ class Scene {
 		if (!this.#started || w < 2 * MARGIN + 20 || h < 2 * MARGIN + 20) return;
 		if (this.#w === w && this.#h === h && this.#world.dpr === devicePixelRatio) return;
 		this.#world.dpr = devicePixelRatio;
+		this.#world.side = this.#root.getBoundingClientRect().left > 8 ? "left" : "top";
+		this.#switch.place(this.#world.side, this.#root.clientWidth);
 		this.#w = w;
 		this.#h = h;
 		this.#view!.resize(w, h);
@@ -354,7 +369,7 @@ class Scene {
 		if (now - this.#lastShake < SHAKE_PAUSE_MS) return;
 		this.#lastShake = now;
 		this.#shake(force, at);
-		this.#report(`shake ${Math.round(clamp(force, 0.01, 1) * 100)}`);
+		this.#tell(`shake ${Math.round(clamp(force, 0.01, 1) * 100)}`);
 		this.#wake();
 	}
 
@@ -422,7 +437,7 @@ class Scene {
 			if (e.type !== "pointerup") return;
 			if (button ? overButton(e) : far < 6 && e.timeStamp - at < 600) {
 				const p = place(e);
-				this.#report(`click ${Math.round(p.x * 1000)} ${Math.round(p.y * 1000)}`);
+				this.#tell(`click ${Math.round(p.x * 1000)} ${Math.round(p.y * 1000)}`);
 				// On the board only the button shakes; the village takes a small push anywhere
 				if (button) this.#shaken(0.6);
 				else if (this.#view?.animated) this.#shaken(0.3, stage(p));

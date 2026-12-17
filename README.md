@@ -36,7 +36,13 @@ type, with its name and range printed beside it.
 | string | dot matrix display, 3 lines of 20 characters | `message` |
 | trigger | button | `shake`, with strength 60 |
 
-On a small pane the ranges are left out, the names stay. `fps` is near 0 here,
+The ribbon cable comes from the terminal, where Linux is. The LEDs at its
+connector flash with each line on the link: `rx` from Linux, `tx` to Linux. The
+switch beside the board is for `mode`: it sends `mode scene` to the driver and
+moves when the driver answers, so Linux decides. The address on the board is a
+link, and the QR code holds it too.
+
+On a small pane the ranges and the QR code are left out, the names stay. `fps` is 0 here,
 because a board that stands still needs no frames.
 
 ## From `echo` to a snowflake

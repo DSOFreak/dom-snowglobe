@@ -42,8 +42,10 @@ mkdirSync(out!, { recursive: true });
 const browser = await Browser.start(["--force-color-profile=srgb"]);
 for (const [name, [w, h, options, wait, scale]] of Object.entries(shots)) {
 	if (only.length && !only.includes(name)) continue;
-	await browser.size(w, h, scale);
-	await browser.open(`${pathToFileURL(resolve(preview!))}#controls=0&${options.includes("mode=") ? "" : "mode=scene&"}${options}`);
+	// The terminal is at the left of these, the board is seen with its cable
+	const left = options.includes("mode=raw") && h !== 392 ? 60 : 0;
+	await browser.size(w + left, h, scale);
+	await browser.open(`${pathToFileURL(resolve(preview!))}#controls=0&terminal=${left}&${options.includes("mode=") ? "" : "mode=scene&"}${options}`);
 	await sleep(wait ?? 3000);
 	await browser.screenshot(`${out}/${name}.png`);
 }

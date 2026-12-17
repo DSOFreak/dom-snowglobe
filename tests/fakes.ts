@@ -34,7 +34,7 @@ function context(): object {
 	const check = (name: string, args: unknown[]) => {
 		for (const a of args) if ((typeof a === "number" && !Number.isFinite(a)) || (typeof a === "string" && a.includes("NaN"))) throw new Error(`${name}(${args})`);
 	};
-	const own: Record<string | symbol, unknown> = { measureText: (s: string) => ({ width: s.length * 9 }), getTransform: () => ({ a: 1 }) };
+	const own: Record<string | symbol, unknown> = { measureText: (s: string) => ({ width: s.length * 9 }), getTransform: () => ({ a: 1, e: 0, f: 0 }) };
 	return new Proxy(own, {
 		get: (_, name) => name in own ? own[name] : (...args: unknown[]) => {
 			check(String(name), args);
@@ -61,8 +61,12 @@ class FakeElement {
 	replaceChildren() { for (const c of [...this.children]) c.remove(); }
 	getContext() { return this.#context; }
 	animate() { return { finished: Promise.resolve() }; }
-	setAttribute() {}
-	addEventListener() {}
+	attributes: Record<string, string> = {};
+	#listeners: [string, (e: object) => void][] = [];
+	setAttribute(name: string, value: string) { this.attributes[name] = value; }
+	addEventListener(name: string, f: (e: object) => void) { this.#listeners.push([name, f]); }
+	fire(name: string) { for (const [n, f] of this.#listeners) if (n === name) f({}); }
+	getBoundingClientRect() { return { left: 600, top: 0, width: this.clientWidth, height: this.clientHeight }; }
 }
 
 export async function fakePage({ reducedMotion = false } = {}) {

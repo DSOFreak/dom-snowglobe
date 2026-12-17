@@ -116,6 +116,7 @@ export class Village implements View {
 		return false;
 	}
 	press(): void {}
+	signal(): void {}
 	off(): void {}
 
 	#weather(dt: number): Weather {

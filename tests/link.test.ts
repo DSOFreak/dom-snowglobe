@@ -2,6 +2,7 @@
 // The protocol, and the whole scene against a fake vsock and a fake document.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Command, COUNTS, MODES, PARAMS, commands, defaultState, parseLine } from "../page/link.ts";
@@ -142,16 +143,35 @@ test("every file of the driver has one part on the board", () => {
 });
 
 test("the parts lie on the board and not on each other, the print is legible", () => {
-	for (const [w, h] of PANES) {
-		const l = layoutBoard(w, h);
+	for (const [w, h] of PANES) for (const side of ["left", "top"] as const) {
+		const l = layoutBoard(w, h, side);
 		assert.ok(l.w * l.scale <= w + 0.01 && l.h * l.scale <= h + 0.01, `${w}x${h}: fits`);
-		if (w >= 390 && h >= 500) assert.ok(l.name * l.scale >= 9.5, `${w}x${h}: ${l.name * l.scale}`);
+		if (w >= 370 && h >= 430) assert.ok(l.name * l.scale >= 9.5, `${w}x${h}: ${l.name * l.scale}`);
 		const cells = [...l.digits.map((c) => ({ ...c, h: l.cell.digit })), ...[...l.bits, l.button].map((c) => ({ ...c, h: l.cell.bit }))];
 		for (const [i, a] of cells.entries()) {
 			assert.ok(a.x - l.cell.w / 2 >= 0 && a.x + l.cell.w / 2 <= l.w + 0.01 && a.y >= l.lcd.y + l.lcd.h && a.y + a.h <= l.h, `${w}x${h}: cell ${i}`);
 			for (const b of cells.slice(i + 1)) assert.ok(Math.abs(a.x - b.x) >= l.cell.w - 0.01 || Math.abs(a.y - b.y) >= Math.min(a.h, b.h) - 0.01, `${w}x${h}: cell ${i}`);
 		}
 	}
+});
+
+test("the switch asks, and moves when the driver answers", async () => {
+	const page = await fakePage();
+	const conn = fakeConnection();
+	page.connect(conn);
+	await conn.send(RAW);
+	const button = page.background.children[0]!.children[1]!;
+	const at = () => button.attributes["aria-checked"];
+	assert.equal(at(), "false");
+	button.fire("click");
+	await settle();
+	assert.equal(at(), "false");
+	assert.ok(conn.received.includes("mode scene\n"));
+	await conn.send("set mode scene\n");
+	assert.equal(at(), "true");
+	button.fire("click");
+	await settle();
+	assert.ok(conn.received.endsWith("mode raw\n"));
 });
 
 test("7-segment digits", () => {
@@ -179,9 +199,13 @@ test("the board is drawn only when something changes", async () => {
 	page.connect(conn);
 	await conn.send(RAW);
 	page.frames(10);
+	await sleep(200); // the LEDs of the link go out
+	page.frames(10);
 	assert.equal(page.frames(10), 0);
 	await conn.send("set wind 5\n");
 	assert.ok(page.frames(10) > 0);
+	await sleep(200); // the LEDs of the link go out
+	page.frames(10);
 	assert.equal(page.frames(10), 0);
 });
 

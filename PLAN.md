@@ -94,6 +94,12 @@ scenery, not signals.
 - Two canvases: the board with everything off (painted once per size), and what
   is lit. It is drawn when a line has come from the driver, else not at all.
 - The longest message has 60 characters, as many as the display.
+- **The switch only asks** (`mode scene` to the driver). The page changes when
+  `set mode scene` comes back, as after an `echo`.
+- `rx` and `tx` are the only thing that happens without a new value: 90 ms per
+  line. Frames for them are not counted, else telling `fps` would cause the next.
+- The version (`VERSION`, `DATE` in `board-layout.ts`) is that of the board's
+  design. The QR code is a constant, since the address is one.
 - Only the button shakes; a click elsewhere is only counted.
 - An earlier version drew the globe itself with an LED matrix and laid its
   traces with a router. It was a second scene, not a view of the values.
@@ -110,6 +116,7 @@ scenery, not signals.
        (README.md), `IO_DOM_SNOWGLOBE = "1"`, login message
 8. [x] `mode`, the circuit board as the default
 9. [x] The board as a plain debug interface
+10. [x] Switch for the mode, LEDs of the link, cable, print
 
 ## Tests
 

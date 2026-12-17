@@ -42,6 +42,8 @@
  *	shake STRENGTH		a visitor shook the globe
  *	click X Y		a visitor clicked, 0..1000 of width and height
  *	fps N			frames per second that the page draws
+ *	mode raw|scene		a visitor moved the switch. The page changes only
+ *				when "set mode" comes back
  */
 
 #include <linux/bitmap.h>
@@ -515,6 +517,7 @@ static void snowglobe_handle_line(struct snowglobe *g, const char *line)
 	const char *notify = NULL;
 	unsigned int a, b;
 	char end;
+	int mode;
 
 	/* %c at the end matches only if something follows the numbers */
 	scoped_guard(spinlock_irqsave, &g->lock) {
@@ -527,6 +530,14 @@ static void snowglobe_handle_line(struct snowglobe *g, const char *line)
 			notify = "clicks";
 		} else if (sscanf(line, "fps %3u%c", &a, &end) == 1) {
 			snowglobe_count(g, COUNT_FPS, a);
+		} else if (strstarts(line, "mode ")) {
+			mode = match_string(snowglobe_modes, NR_MODES,
+					    line + strlen("mode "));
+			if (mode >= 0 && mode != g->mode) {
+				WRITE_ONCE(g->mode, mode);
+				__set_bit(DIRTY_MODE, g->dirty);
+				notify = "mode";
+			}
 		}
 	}
 	if (notify)

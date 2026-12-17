@@ -7,6 +7,8 @@ import { after, before, test } from "node:test";
 import { Browser, sleep } from "./browser.ts";
 
 const url = `file://${join(import.meta.dirname, "../build/preview.html")}#controls=0`;
+/** With the terminal beside it, as on a wide page: 60 px. */
+const board = `${url}&terminal=60`;
 const village = `${url}&mode=scene`;
 let browser: Browser;
 const shot = async (name: string) => process.env.SHOTS && browser.screenshot(join(process.env.SHOTS, `${name}.png`));
@@ -154,9 +156,9 @@ test("with reduced motion nothing moves, but changes show", async () => {
 });
 
 test("the board: every value changes what it shows, and nothing else does", async () => {
-	await browser.size(700, 850);
+	await browser.size(760, 850);
 	// Only what the test sends shall change a display
-	await browser.open(`${url}&count=0`);
+	await browser.open(`${board}&count=0`);
 	await sleep(2500);
 	const lit = () => browser.eval("document.querySelectorAll('#background canvas')[1].toDataURL()");
 	const still = await lit();
@@ -169,18 +171,19 @@ test("the board: every value changes what it shows, and nothing else does", asyn
 	]) {
 		const before = await lit();
 		await send(line);
-		await sleep(150);
+		// Longer than the LED of the link is lit
+		await sleep(400);
 		assert.ok((await lit()) !== before, line);
 	}
 	await shot("board-changed");
 });
 
 test("the board: only its button shakes", async () => {
-	await browser.open(url);
+	await browser.open(board);
 	await sleep(1500);
 	await log();
-	await browser.mouse("mousePressed", 350, 425);
-	await browser.mouse("mouseReleased", 350, 425);
+	await browser.mouse("mousePressed", 410, 425);
+	await browser.mouse("mouseReleased", 410, 425);
 	await sleep(100);
 	assert.deepEqual(await log(), ["click 500 500"]);
 	// To and fro, as one shakes the village
@@ -191,14 +194,45 @@ test("the board: only its button shakes", async () => {
 	}
 	await browser.mouse("mouseReleased", 350, 300);
 	assert.deepEqual(await log(), []);
-	await browser.mouse("mouseMoved", 485, 785);
+	await browser.mouse("mouseMoved", 648, 615);
 	assert.equal(await browser.eval("document.querySelector('#background > *').style.cursor"), "pointer");
-	await browser.mouse("mousePressed", 485, 785);
+	await browser.mouse("mousePressed", 648, 615);
 	await sleep(100);
 	await shot("board-pressed");
-	await browser.mouse("mouseReleased", 485, 785);
+	await browser.mouse("mouseReleased", 648, 615);
 	await sleep(100);
-	assert.deepEqual(await log(), ["click 693 924", "shake 60"]);
+	assert.deepEqual(await log(), ["click 840 724", "shake 60"]);
+});
+
+test("the LEDs of the link flash with each line and go out", async () => {
+	await browser.open(`${board}&count=0`);
+	await sleep(3600); // after the first report of the frame rate
+	const lit = () => browser.eval("document.querySelectorAll('#background canvas')[1].toDataURL()");
+	const dark = await lit();
+	await send("count shakes 0"); // no news, but a line
+	await sleep(50);
+	assert.ok((await lit()) !== dark);
+	await sleep(400);
+	assert.ok((await lit()) === dark);
+});
+
+test("the switch beside the board changes the mode, by way of the driver", async () => {
+	const toggle = "document.querySelector('#background [role=switch]')";
+	await log();
+	for (const [mode, checked] of [["scene", "true"], ["raw", "false"]]) {
+		const { x, y, width, height } = await browser.eval(`(({ x, y, width, height }) => ({ x, y, width, height }))(${toggle}.getBoundingClientRect())`);
+		await browser.mouse("mousePressed", x + width / 2, y + height / 2);
+		await browser.mouse("mouseReleased", x + width / 2, y + height / 2);
+		await sleep(1300);
+		assert.deepEqual(await log(), [`mode ${mode}`], "and it is neither a click nor a shake");
+		assert.equal(await browser.eval(`${toggle}.getAttribute("aria-checked")`), checked);
+		await shot(`switch-${mode}`);
+	}
+});
+
+test("the address on the board is a link", async () => {
+	const link = await browser.eval("(({ href, target, rel }) => ({ href, target, rel }))(document.querySelector('#background a'))");
+	assert.deepEqual(link, { href: "https://mueller-embedded.ch/", target: "_blank", rel: "noopener" });
 });
 
 test("from one mode to the other and back", async () => {
