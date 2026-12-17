@@ -112,8 +112,7 @@ scenery, not signals.
 4. [x] Tests in Node and in Chromium
 5. [x] Switch to `dom_link` of `linux-domio`, build the complete image
 6. [x] Tests with Linux, measurements
-7. [x] Integration in meta-mueller-embedded: `SRCREV`, recipe for the tool
-       (README.md), `IO_DOM_SNOWGLOBE = "1"`, login message
+7. [x] Integration in meta-mueller-embedded: `SRCREV`, recipes, login message
 8. [x] `mode`, the circuit board as the default
 9. [x] The board as a plain debug interface
 10. [x] Switch for the mode, LEDs of the link, cable, print

@@ -7,8 +7,8 @@ sysconfdir ?= /etc
 
 ESBUILD ?= esbuild
 TSC ?= tsc
-# The file built by meta-mueller-embedded with IO_DOM and IO_DOM_SNOWGLOBE
-HTML ?= ../../meta-mueller-embedded/build/tmp/deploy/images/qemuarm64/mueller-embedded-dom-image.html
+# The image snowglobe26, built by meta-mueller-embedded
+HTML ?= ../../meta-mueller-embedded/build/tmp/deploy/images/unkernel/snowglobe26-unkernel.html
 
 .PHONY: all install test test-scene test-linux typecheck preview clean
 all:

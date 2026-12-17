@@ -3,7 +3,8 @@
 A snow globe in a web page, controlled from Linux through a real kernel driver.
 It shows its values on a circuit board with LEDs and displays, or looks like a
 village in the mountains. Linux runs in the same page, compiled to WebAssembly
-(meta-mueller-embedded); the link between them is `linux-domio`.
+([meta-unkernel](https://github.com/DSOFreak/meta-unkernel)); the link between them is
+[linux-domio](https://github.com/DSOFreak/linux-domio).
 
     # cd /sys/class/snowglobe/globe0
     # echo 80 > snow
@@ -157,19 +158,8 @@ The driver is made for `drivers/dom/` in a kernel with `linux-domio`:
 dependencies and loads nothing. `make install` installs tool and init script and
 honours `DESTDIR`, `prefix` and `sysconfdir`.
 
-In meta-mueller-embedded, `IO_DOM_SNOWGLOBE = "1"` does this for driver and scene. The
-recipe for the tool:
-
-    SUMMARY = "Control the snow globe in the web page"
-    LICENSE = "MIT"
-    LIC_FILES_CHKSUM = "file://LICENSE-MIT;md5=18b23d941ed7af7468f50ae555c14a25"
-
-    require recipes-dom/dom-app.inc
-    SRCREV = "..."
-
-    inherit update-rc.d
-    INITSCRIPT_NAME = "snowglobe"
-    INITSCRIPT_PARAMS = "defaults 90 10"
+The image `snowglobe26` of [meta-mueller-embedded](https://github.com/DSOFreak/meta-mueller-embedded)
+has all of it; its `recipes-dom/` are the recipes for driver, scene and tool.
 
 ## Preview and tests
 
@@ -178,9 +168,9 @@ They need Node 24 or newer and Chromium; the preview also esbuild (`ESBUILD=`).
     make preview      build/preview.html, open it in a browser
     make test         protocol, scene and tool, without a browser (a second)
     make test-scene   the scene in Chromium: mouse, sizes, reduced motion
-    make test-linux HTML=.../mueller-embedded-dom-image.html
+    make test-linux HTML=.../snowglobe26-unkernel.html
                       driver, tool and scene with the real kernel
     node tests/shoot.ts build/preview.html DIR          pictures of many settings
-    node tests/bench.ts .../mueller-embedded-dom-image.html     what it costs
+    node tests/bench.ts .../snowglobe26-unkernel.html     what it costs
 
 `BUSYBOX=/path/to/busybox make test` runs the tool in the shell of the target.

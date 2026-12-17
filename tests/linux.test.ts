@@ -2,7 +2,7 @@
 // Driver, tool and scene together: the HTML file of meta-mueller-embedded in
 // Chromium.
 //
-//   HTML=/path/to/mueller-embedded-dom-image.html node --test tests/linux.test.ts
+//   HTML=/path/to/snowglobe26-unkernel.html node --test tests/linux.test.ts
 //
 // SHOTS=DIR keeps pictures. WAIT_ATTR=FILE is tests/wait-attr.c compiled for the
 // guest; without it the test of poll() is skipped.

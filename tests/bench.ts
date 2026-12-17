@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // What the scene costs: time of the page's main thread and speed of the guest.
-//   node tests/bench.ts /path/to/mueller-embedded-dom-image.html
+//   node tests/bench.ts /path/to/snowglobe26-unkernel.html
 import { resolve } from "node:path";
 import { Browser, Guest, sleep } from "./browser.ts";
 
