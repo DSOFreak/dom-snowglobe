@@ -133,7 +133,7 @@ export class Guest {
 	}
 
 	type(text: string): Promise<void> {
-		return this.#browser.eval(`ioDom.vm.write(${JSON.stringify(text)})`);
+		return this.#browser.eval(`void ioDom.vm.write(${JSON.stringify(text)})`);
 	}
 
 	/** Wait for the first prompt. */
@@ -159,9 +159,9 @@ export class Guest {
 
 	/** Write a file through the terminal. */
 	async put(path: string, data: Buffer): Promise<void> {
-		const lines = data.toString("base64").match(/.{1,200}/g)!;
-		await this.run(`: > ${path}.b64`);
-		for (let i = 0; i < lines.length; i += 30) await this.run(`cat >> ${path}.b64 <<'E'\n${lines.slice(i, i + 30).join("\n")}\nE`);
-		await this.run(`base64 -d ${path}.b64 > ${path}; rm ${path}.b64; chmod +x ${path}`);
+		// Octal escapes: BusyBox has printf, but not always base64
+		const parts = [...data].map((byte) => `\\0${byte.toString(8).padStart(3, "0")}`);
+		await this.run(`: > ${path}; chmod +x ${path}`);
+		for (let i = 0; i < parts.length; i += 100) await this.run(`printf '%b' '${parts.slice(i, i + 100).join("")}' >> ${path}`);
 	}
 }

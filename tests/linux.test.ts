@@ -57,14 +57,16 @@ test("the driver alone", async (t) => {
 		await guest.run(`echo 77 > ${G}/snow; echo 'Grüezi ❄' > ${G}/message`);
 	});
 
-	await browser.eval(`Object.assign(globalThis, {
+	await browser.eval(`void Object.assign(globalThis, {
 		links: [], text: "",
 		serve(read = true) {
 			globalThis.listener = ioDom.vm.vsock.listen(7001, async (conn) => {
 				links.push(conn);
 				globalThis.text = "";
 				const decoder = new TextDecoder();
-				if (read) for await (const data of conn.readable) globalThis.text += decoder.decode(data, { stream: true });
+				try {
+					if (read) for await (const data of conn.readable) globalThis.text += decoder.decode(data, { stream: true });
+				} catch {} // a reset
 			});
 		},
 		async say(text) { const w = links.at(-1).writable.getWriter(); await w.write(text); w.releaseLock(); },
@@ -182,7 +184,7 @@ test("a click and a drag shake the globe, and Linux hears of it", async () => {
 	await until(`cat ${G}/clicks ${G}/shakes`, `${clicks + 1}\n${shakes + 1}`);
 
 	await sleep(400);
-	await guest.type(`sh -c 'timeout 8 snowglobe watch echo VISITOR > watch.log' &\n`);
+	await guest.run("snowglobe watch echo VISITOR > watch.log & watcher=$!");
 	await sleep(700);
 	await browser.mouse("mousePressed", x, y);
 	for (let i = 0; i < 12; i++) {
@@ -192,6 +194,7 @@ test("a click and a drag shake the globe, and Linux hears of it", async () => {
 	await browser.mouse("mouseReleased", x, y);
 	await shot("linux-shaken");
 	for (let i = 0; i < 40 && !(await guest.run("cat watch.log")).includes("VISITOR"); i++) await sleep(100);
+	await guest.run("kill $watcher");
 	assert.match(await guest.run("cat watch.log"), /shake number \d+\nVISITOR/);
 	assert.ok((await count())[1]! > shakes + 1);
 });
@@ -229,7 +232,7 @@ test("off and on", async () => {
 
 test("a reboot of Linux brings one new globe", async () => {
 	await guest.run(`snowglobe message Before`);
-	await browser.eval("globalThis.old = ioDom.vm");
+	await browser.eval("void (globalThis.old = ioDom.vm)");
 	await guest.type("reboot\n");
 	await browser.until("ioDom.vm && ioDom.vm !== old", 60000);
 	await guest.boot();

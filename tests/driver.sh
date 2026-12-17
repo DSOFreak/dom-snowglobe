@@ -11,8 +11,9 @@ bad() { echo "FAILED - $1"; failed=$((failed + 1)); }
 # is NAME EXPECTED ACTUAL
 is() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: expected '$2', got '$3'"; fi; }
 get() { cat "$G/$1"; }
-# put NAME VALUE: prints the error of the write, or nothing
-put() { (printf '%s\n' "$2" > "$G/$1") 2>&1 | sed 's/.*: //'; }
+# put NAME VALUE: prints the error of the write, or nothing (echo, because the
+# printf of BusyBox says nothing)
+put() { (echo "$2" > "$G/$1") 2>&1 | sed 's/.*: //'; }
 
 INVALID="Invalid argument"
 

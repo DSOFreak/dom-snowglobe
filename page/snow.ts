@@ -116,7 +116,7 @@ export class Snow {
 		this.#extra = Math.min(0.75, this.#extra + 0.6 * force);
 		if (!at) this.swirl = (r() < 0.5 ? -1 : 1) * Math.min(2.2, Math.abs(this.swirl) + 2 * force);
 		// Snow from the ground joins in
-		const more = Math.min(MAX - this.#n, Math.round(170 * force));
+		const more = Math.min(MAX - this.#n, Math.round(260 * force));
 		for (let k = 0; k < more; k++) {
 			const i = this.#n++;
 			this.#place(i, 0);

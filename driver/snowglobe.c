@@ -652,7 +652,7 @@ static int __init snowglobe_init(void)
 	if (err)
 		return err;
 
-	g = kzalloc(sizeof(*g), GFP_KERNEL);
+	g = kzalloc_obj(*g);
 	if (!g) {
 		err = -ENOMEM;
 		goto err_class;

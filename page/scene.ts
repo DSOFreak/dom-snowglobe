@@ -8,7 +8,7 @@
 // work per frame is kept small:
 //  - What stands still is painted only when it changes, and faded in by the
 //    compositor. Only snow, lights and smoke are drawn in every frame.
-//  - At most 30 frames per second, fewer and with less snow on a slow machine.
+//  - At most 30 frames per second, 20 without a GPU, less snow on a slow machine.
 //  - No frames at all while the page is hidden or with reduced motion.
 
 import { type Command, type Connection, LEDS, type Param, PORT, Reporter, type State, type Vsock, commands, defaultState } from "./link.ts";
@@ -25,6 +25,11 @@ const FRAME_MS = 1000 / 30;
 const SLOW_FRAME_MS = 1000 / 20;
 /** Time that drawing a frame may take before there is less snow. */
 const BUDGET_MS = 3.5;
+/**
+ * Time that the browser may take after that to bring the frame to the screen.
+ * With a GPU it is nothing; without one this thread paints every pixel.
+ */
+const RENDER_MS = 4;
 /** Upper limits for the size of the canvases, in pixels. */
 const EFFECT_PIXELS = 1.6e6;
 const SCENERY_PIXELS = 3.6e6;
@@ -78,6 +83,10 @@ class Scene {
 	#timer: ReturnType<typeof setTimeout> | undefined;
 	#quality = 1;
 	#cost = 1;
+	/** The shortest time to render in the current row of frames, and what follows from it. */
+	#render = Infinity;
+	#renders = 0;
+	#slow = false;
 	#frames = 0;
 	#reported = -1;
 	#reportTimer: ReturnType<typeof setInterval>;
@@ -205,7 +214,7 @@ class Scene {
 		if (!this.#layout) return;
 		const begin = performance.now();
 		const still = this.#still.matches;
-		const pause = this.#quality < 0.55 ? SLOW_FRAME_MS : FRAME_MS;
+		const pause = this.#slow || this.#quality < 0.55 ? SLOW_FRAME_MS : FRAME_MS;
 		// `now` is the time of the display's frame, which can lie well before
 		// this call: then the timer below was too early
 		if (!still && now - this.#last < pause - 8) return this.#wake();
@@ -235,7 +244,12 @@ class Scene {
 		this.#drawEffects(c, look, weather);
 		this.#frames++;
 
-		if (!painted) this.#adapt(performance.now() - begin, real);
+		if (!painted) {
+			const end = performance.now();
+			this.#adapt(end - begin, real);
+			// Runs after the browser has rendered this frame
+			setTimeout(() => this.#rendered(performance.now() - end), 0);
+		}
 		if (still) {
 			if (this.#differs(this.#look())) setTimeout(this.#wake, 60);
 			return;
@@ -248,6 +262,16 @@ class Scene {
 		this.#cost += (cost - this.#cost) * 0.06;
 		if (this.#cost > BUDGET_MS) this.#quality = Math.max(0.25, this.#quality * (1 - 0.35 * dt));
 		else if (this.#cost < BUDGET_MS * 0.6) this.#quality = Math.min(1, this.#quality * (1 + 0.1 * dt));
+	}
+
+	#rendered(time: number): void {
+		// Linux often runs in between, so only the shortest time says something
+		this.#render = Math.min(this.#render, time);
+		if (++this.#renders < 15) return;
+		if (this.#render > RENDER_MS) this.#slow = true;
+		else if (this.#render < RENDER_MS / 2) this.#slow = false;
+		this.#render = Infinity;
+		this.#renders = 0;
 	}
 
 	#reportFps(): void {
