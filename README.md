@@ -1,8 +1,8 @@
 # dom-snowglobe
 
 A snow globe in a web page, controlled from Linux through a real kernel driver.
-It looks like a circuit board with LEDs and 7-segment displays, or like a village
-in the mountains. Linux runs in the same page, compiled to WebAssembly
+It shows its values on a circuit board with LEDs and displays, or looks like a
+village in the mountains. Linux runs in the same page, compiled to WebAssembly
 (meta-mueller-embedded); the link between them is `linux-domio`.
 
     # cd /sys/class/snowglobe/globe0
@@ -22,28 +22,22 @@ in the mountains. Linux runs in the same page, compiled to WebAssembly
 
 ## The board
 
-`mode` is `raw` after boot and `reset`: a circuit board. Each part shows the
-state of the driver, and the name of its file is printed beside it, with its
-range. On a small pane the ranges, reference designators and passive parts go
-first, the names stay.
+`mode` is `raw` after boot and `reset`: a circuit board as a debug interface. It
+shows which values come from Linux, as they are: no effects, nothing moves, it is
+drawn when a value changes. Each file of the driver has one part that suits its
+type, with its name and range printed beside it.
 
-| Part | Shows |
-|---|---|
-| White LED matrix in the globe | `snow` (how many flakes), `wind` (drift), `speed`, `flake_size` (LEDs per flake), `snow_cover` (rows lit at the bottom, and the roof) |
-| Tree | `lights`, `twinkle`; the four colours are the light chains `globe0:{red,green,blue,amber}:tree` |
-| LED on the tree, in the house | `star`, `windows` |
-| LEDs over the chimney | `smoke`; they lean with the wind |
-| Two outer arcs, inner arc | `aurora`; `santa`, a light that runs across now and then |
-| Red 7-segment displays | `message` (runs if it is too long), `time_of_day` as hh:mm, `wind`, `snow`, `speed`, `flake_size` |
-| Green 7-segment displays | `shakes`, `clicks`, `fps`, as the driver has counted them; the last digits |
-| LEDs `red green blue amber` | brightness of each light chain |
-| LEDs `enable`, `connected`, `rx`, `tx` | the link: the driver keeps it only while enabled; `rx` and `tx` flash with each line |
-| Button | `shake`, with strength 60 |
-| Jumper | `mode` |
+| Type | Part | Files |
+|---|---|---|
+| bit | LED | `enable`, `connected`, `santa`, `mode` (lit: raw) |
+| LED device | LED with that brightness | `globe0:{red,green,blue,amber}:tree` |
+| integer | red 7-segment display | `snow`, `wind`, `flake_size`, `speed`, `time_of_day` (minutes), `lights`, `twinkle`, `star`, `windows`, `snow_cover`, `smoke`, `aurora` |
+| integer counted in the page | green 7-segment display | `shakes`, `clicks`, `fps`, as the driver has them |
+| string | dot matrix display, 3 lines of 20 characters | `message` |
+| trigger | button | `shake`, with strength 60 |
 
-`time_of_day` also sets the light in the room. The traces are laid by a small
-maze router (`router.ts`) for each size of the pane: two layers, 45 degrees, no
-crossings.
+On a small pane the ranges are left out, the names stay. `fps` is near 0 here,
+because a board that stands still needs no frames.
 
 ## From `echo` to a snowflake
 
@@ -84,10 +78,9 @@ What happens after `echo 80 > /sys/class/snowglobe/globe0/snow`:
    *target*. In each frame, every value moves a bit towards its target, so the
    snow gets heavier within a second.
 
-8. **`board.ts`** now wants more flakes. It adds some above the globe and moves
-   all by gravity and wind. Each flake lights the LEDs of the matrix that are
-   near it; for each LED that is on, a small picture is copied to a canvas. In
-   the village, `snow.ts` does the same with real flakes.
+8. **`snow.ts`** now wants more flakes. It adds some above the village and moves
+   all by gravity and wind; each is a small picture copied to a canvas. On the
+   circuit board, `board.ts` writes 80 on a display, and that is all.
 
 And back: a visitor grabs the globe and shakes it, or presses the button on the board. `scene.ts` sends `shake 70`,
 the socket wakes the driver's wait queue entry (`snowglobe_wake()`, in atomic

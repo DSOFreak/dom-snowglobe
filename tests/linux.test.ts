@@ -163,7 +163,7 @@ test("the init script has switched the globe on", async () => {
 	await browser.open(`file://${html}`);
 	await guest.boot();
 	await until(`cat ${G}/connected`, "1");
-	assert.equal(await scene("scene.querySelectorAll('canvas').length"), 3);
+	assert.equal(await scene("scene.querySelectorAll('canvas').length"), 2);
 	assert.match(await scene("scene.getAttribute('aria-label')"), /circuit board/);
 	assert.match(await scene("scene.getAttribute('aria-label')"), /Merry Christmas/);
 	assert.equal(await guest.run("/etc/init.d/snowglobe status"), "snowglobe is on");
@@ -196,7 +196,7 @@ test("the modes", async () => {
 	await sleep(500);
 	await shot("linux-scene");
 	await guest.run("snowglobe reset");
-	await browser.until("document.querySelectorAll('.background canvas').length === 3", 3000);
+	await browser.until("document.querySelectorAll('.background canvas').length === 2", 3000);
 	assert.equal(await guest.run("snowglobe get mode"), "raw");
 });
 
@@ -209,8 +209,8 @@ test("the button on the board shakes it, a click beside it does not", async () =
 	await until(`cat ${G}/clicks ${G}/shakes`, `${clicks + 1}\n${shakes}`);
 	// The pointer says where the button is
 	let found = false;
-	for (let y = box.y + box.height * 0.5; y < box.y + box.height * 0.8 && !found; y += 25)
-		for (let x = box.x + box.width * 0.8; x < box.x + box.width && !found; x += 25) {
+	for (let y = box.y + box.height * 0.5; y < box.y + box.height && !found; y += 10)
+		for (let x = box.x; x < box.x + box.width && !found; x += 10) {
 			await browser.mouse("mouseMoved", x, y);
 			if (!(found = (await scene("scene.style.cursor")) === "pointer")) continue;
 			await browser.mouse("mousePressed", x, y);

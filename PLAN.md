@@ -26,9 +26,8 @@ evening. The interfaces are those of `../PLAN.md`.
                      __________|__________________
                      board.ts              village.ts
                        board-layout.ts       scenery.ts
-                       router.ts             snow.ts
-                       board-paint.ts        sprites.ts
-                       segments.ts
+                       segments.ts           snow.ts
+                       dots.ts               sprites.ts
 
 ### Driver
 
@@ -86,20 +85,18 @@ scenery, not signals.
 
 ### Board
 
-- The aim is a board that could exist, with the globe as its centre: a ring of
-  bare gold, a tree whose branches are traces, an LED matrix as the air. No
-  display can show text except with seven segments.
-- **The print explains it.** Names of files are bold, ranges are not; nobody
-  needs a legend. The names have at least 10 px. `tests/link.test.ts` checks that
-  every attribute is printed at every size.
-- Three canvases: the board with everything off (painted once per size), the
-  displays and single LEDs (drawn when they change), the LEDs in the globe (in
-  each frame, only those that are lit).
-- Digits show the value itself, LEDs the eased one.
-- Only the button shakes; a click elsewhere is only counted. Dragging the board
-  to and fro shakes it as it does the village.
-- Laying the traces takes 20 to 100 ms, so while the pane is dragged to another
-  size it is done less often the longer it takes.
+- A debug interface: it answers which values come from Linux. So it shows the
+  values themselves, not what they do, and nothing is animated or eased.
+- **One file, one part, chosen by the type**: bit, LED; integer, 7-segment
+  digits; string, dot matrix. `tests/link.test.ts` checks that no file is missing.
+- **The print explains it.** Names of files are bold, ranges are not. On a small
+  pane the names keep about 10 px and the ranges go.
+- Two canvases: the board with everything off (painted once per size), and what
+  is lit. It is drawn when a line has come from the driver, else not at all.
+- The longest message has 60 characters, as many as the display.
+- Only the button shakes; a click elsewhere is only counted.
+- An earlier version drew the globe itself with an LED matrix and laid its
+  traces with a router. It was a second scene, not a view of the values.
 
 ## Steps
 
@@ -112,12 +109,13 @@ scenery, not signals.
 7. [x] Integration in meta-mueller-embedded: `SRCREV`, recipe for the tool
        (README.md), `IO_DOM_SNOWGLOBE = "1"`, login message
 8. [x] `mode`, the circuit board as the default
+9. [x] The board as a plain debug interface
 
 ## Tests
 
 | Command | What |
 |---|---|
-| `make test` | Protocol in pieces and with garbage, both views against a fake vsock and document at all extremes, print and displays of the board at many sizes, the router, 7-segment characters, tool and init script against a fake sysfs |
+| `make test` | Protocol in pieces and with garbage, both views against a fake vsock and document at all extremes, parts of the board at many sizes, digits and characters, tool and init script against a fake sysfs |
 | `make test-scene` | Chromium: click, drag, shake, sizes from 80x60 to 2560x1440, reduced motion, each parameter changes the board, its button, change of the mode, content security policy |
 | `make test-linux` | The built page. With the test as the page: late connect, complete state, coalescing, flood, garbage, reconnect after close and reset, a page that does not read, parking. With the scene: `tests/driver.sh` (ranges, bad values, concurrent writers, LEDs, off and on), tool, mouse, `poll()`, removed scene, reboot, reload |
 
@@ -130,17 +128,16 @@ All tests pass with linux-domio 86bda12, Linux 7.3.8, Chromium headless.
 `checkpatch.pl --strict` is clean and the warnings of `W=1` and `-Wextra` find
 nothing in the driver.
 
-Sizes: the page side is 79 KB minified (32 KB with gzip), of which the board is
-a little less than half. The HTML file has 14.1 MB.
+Sizes: the page side is 55 KB (22 KB with gzip) minified. The HTML file has 14.1 MB.
 
-Cost on a desktop (Ryzen 5 3600X, RTX 3090), pane of 700x850, `tests/bench.ts`:
+The board costs nothing while no value changes. The village, on a desktop
+(Ryzen 5 3600X, RTX 3090), pane of 700x850, `tests/bench.ts`:
 
-| | Board, GPU | Village, GPU | Board, no GPU | Village, no GPU |
-|---|---|---|---|---|
-| Drawing per frame, median / 95 % | 0.4 / 0.5 ms | 0.9 / 1.2 ms | 0.5 / 0.7 ms | 1.3 / 3.5 ms |
-| in a storm | 0.5 / 0.7 ms | 1.0 / 1.2 ms | 0.6 / 0.7 ms | 1.2 / 1.5 ms |
-| Main thread while Linux is idle | 3 %, storm 4 % | 6 % | 8 to 15 % | 15 to 21 % |
-| Shell loop in Linux, slower than with the globe off | under 2 %, within the noise | the same | up to 6 % | up to 10 % |
+| | GPU | no GPU |
+|---|---|---|
+| Drawing per frame, median / 95 % | 0.9 / 1.2 ms | 1.3 / 3.5 ms |
+| Main thread while Linux is idle | 6 % | 15 to 21 % |
+| Shell loop in Linux, slower than with the globe off | under 2 %, within the noise | up to 10 % |
 
 While Linux is busy, about 13 frames per second remain, because the emulated CPU
 gives the thread back only every 20 ms.

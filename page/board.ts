@@ -1,437 +1,315 @@
 // SPDX-License-Identifier: MIT
-// The globe as a circuit board with LEDs and 7-segment displays (mode "raw").
-// Each part shows one file of the driver, and has its name printed beside it.
+// The globe as a simple circuit board (mode "raw"), a debug interface: it shows
+// which values come from Linux, as they are, each with the name of its file. Nothing moves; it is
+// drawn when a value changes.
 //
-//   parts, print, traces     painted once for each size
-//   ambient light            a veil over them, by time_of_day
-//   displays, single LEDs    drawn when they change
-//   LEDs in the globe        drawn in every frame, if they are lit
+//   lower canvas   board, print and parts, painted once for each size
+//   upper canvas   what is lit: digits, LEDs, the dots of the message
 
-import { type BoardLayout, type Display, groundLine, layoutBoard } from "./board-layout.ts";
-import { cap, colonX, digitX, font, paintBoard } from "./board-paint.ts";
-import { type Count, type Param } from "./link.ts";
-import { type Rgb, clamp, lerp, palette, random } from "./palette.ts";
-import { Glyphs, colon, encode, encodeNumber } from "./segments.ts";
-import { spot } from "./sprites.ts";
-import type { View, World } from "./view.ts";
-
-const BASE_PIXELS = 3.6e6;
-const LIGHT_PIXELS = 1.6e6;
-const TREE_COLORS: Rgb[] = [[255, 52, 40], [50, 236, 92], [64, 128, 255], [255, 170, 40]];
-const AURORA_COLORS: Rgb[] = [[60, 255, 150], [50, 225, 225], [170, 110, 255]];
-/** Flight of the sleigh: seconds until the first, between two, and of one. */
-const SANTA_FIRST = 2;
-const SANTA_PAUSE = 8;
-const SANTA_FLIGHT = 4;
-/** Flakes at most, with those that a shake adds, and how fast one falls at speed 100, in radii per second. */
-const FLAKES = 330;
-const FALL = 0.3;
-/** How long an LED of the link lights up, and a digit of the message stays, in seconds. */
-const BLINK = 0.09;
-const SCROLL = 0.32;
+import { BITS, type Bit, type BoardLayout, type Cell, DIGITS, type Digits, ROWS, COLUMNS, layoutBoard } from "./board-layout.ts";
+import { dots, wrap } from "./dots.ts";
+import { LEDS, PARAMS, type Param } from "./link.ts";
+import { BODY, Glyphs, PITCH, encodeNumber, unlit } from "./segments.ts";
+import { MARGIN, type View, type World } from "./view.ts";
 
 type Ctx = CanvasRenderingContext2D;
 
-/** An LED that is on: white in the middle, with a glow that stays near. */
-const lamp = (color: Rgb) => {
-	const light = color.map((v) => lerp(v, 255, 0.75)) as unknown as Rgb;
-	const picture = spot(64, color, [[0, 1], [0.2, 0.92], [0.34, 0.42], [0.6, 0.13], [1, 0]]);
-	picture.getContext("2d")!.drawImage(spot(24, light, [[0, 1], [0.45, 0.8], [1, 0]]), 20, 20);
-	return picture;
-};
+const MAX_PIXELS = 3.6e6;
+const SILK = "#eef2f2";
+const SILK_DIM = "rgba(228,236,236,.84)";
+const GOLD = "#d8b25c";
+const FONT = 'ui-monospace,"Cascadia Mono","SF Mono",Menlo,Consolas,"DejaVu Sans Mono","Liberation Mono",monospace';
+const LIGHT = { red: "255,64,48", green: "72,240,110", blue: "80,140,255", amber: "255,176,50" };
+const OFF = { red: "#4a2522", green: "#1f3d29", blue: "#22304f", amber: "#4a3a1e" };
 
 export class Board implements View {
 	readonly element = document.createElement("div");
+	readonly settled = true;
+	readonly animated = false;
 	#world: World;
-	#base = document.createElement("canvas");
-	#veil = document.createElement("div");
-	#slow = document.createElement("canvas");
-	#lights = document.createElement("canvas");
-	#layout!: BoardLayout;
+	#below = document.createElement("canvas");
+	#above = document.createElement("canvas");
+	#layout: BoardLayout | undefined;
 	#ratio = 1;
-	#lightRatio = 1;
-	/** Where the canvas of the lights begins. */
-	#origin = { x: 0, y: 0 };
-	#glyphs = new Map<string, Glyphs>();
-
-	/** What each display and single LED shows now. */
-	#shown = new Map<string, string>();
-	#message = { text: "", digits: [] as number[], since: 0 };
-	#clock = 0;
-	#blink = { in: -1, out: -1 };
+	/** The corner of the board in the element. */
+	#x = 0;
+	#y = 0;
+	#glyphs!: { red: Glyphs; green: Glyphs };
 	#pressed = false;
-	#on = true;
-	#santaAt: number;
-	#santaWay = 1;
-
-	// The flakes, in radii from the middle of the globe
-	#x = new Float32Array(FLAKES);
-	#y = new Float32Array(FLAKES);
-	#vx = new Float32Array(FLAKES);
-	#vy = new Float32Array(FLAKES);
-	#pace = new Float32Array(FLAKES);
-	#n = 0;
-	#random = random(7);
-	/** The matrix: brightness of each place, and which place has an LED. */
-	#side = 0;
-	#level = new Float32Array(0);
-	#lit = new Float32Array(0);
-	#places: number[] = [];
-
-	#white = lamp([190, 215, 255]);
-	#warm = lamp([255, 190, 90]);
-	#grey = lamp([200, 190, 255]);
-	#tree = TREE_COLORS.map(lamp);
-	#aurora = AURORA_COLORS.map(lamp);
 
 	constructor(world: World) {
 		this.#world = world;
-		this.#santaAt = world.time + SANTA_FIRST;
-		const full = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";
-		this.element.style.cssText = full + "background:radial-gradient(90% 80% at 35% 25%,#39434a,#1d2429 60%,#12171b)";
-		this.#base.style.cssText = this.#slow.style.cssText = full;
-		this.#veil.style.cssText = full + "background:#020712;opacity:0";
-		this.#lights.style.cssText = "position:absolute;pointer-events:none";
-		this.element.append(this.#base, this.#veil, this.#slow, this.#lights);
+		this.element.style.cssText = "position:absolute;inset:0;background:#161b1e";
+		for (const canvas of [this.#below, this.#above]) {
+			canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%";
+			this.element.append(canvas);
+		}
 	}
 
 	describe(message: string): string {
-		return `Snow globe on a circuit board, with LEDs and 7-segment displays. The message says: ${message}`;
+		return `A circuit board that shows the values of the snow globe. Message: ${message}`;
 	}
 
-	get settled(): boolean {
+	resize(w: number, h: number): void {
+		const ratio = (this.#ratio = Math.min(this.#world.dpr, Math.sqrt(MAX_PIXELS / (w * h))));
+		for (const canvas of [this.#below, this.#above]) {
+			canvas.width = Math.max(1, Math.floor(w * ratio));
+			canvas.height = Math.max(1, Math.floor(h * ratio));
+		}
+		const pad = Math.min(w, h) < 460 ? 5 : 12;
+		const l = (this.#layout = layoutBoard(Math.max(1, w - 2 * MARGIN - 2 * pad), Math.max(1, h - 2 * MARGIN - 2 * pad)));
+		this.#x = (w - l.w * l.scale) / 2;
+		this.#y = (h - l.h * l.scale) / 2;
+		const glyphs = (color: "red" | "green") => new Glyphs(l.digit, ratio * l.scale, `rgb(${LIGHT[color]})`, `rgba(${LIGHT[color]},.7)`);
+		this.#glyphs = { red: glyphs("red"), green: glyphs("green") };
+		paint(this.#context(this.#below), l);
+		this.draw();
+	}
+
+	/** In the units of the layout. */
+	#context(canvas: HTMLCanvasElement): Ctx {
+		const c = canvas.getContext("2d")!;
+		const scale = this.#ratio * this.#layout!.scale;
+		c.setTransform(1, 0, 0, 1, 0, 0);
+		c.clearRect(0, 0, canvas.width, canvas.height);
+		c.setTransform(scale, 0, 0, scale, this.#x * this.#ratio, this.#y * this.#ratio);
+		return c;
+	}
+
+	draw(): boolean {
+		const l = this.#layout;
+		if (!l) return true;
+		const { state } = this.#world;
+		const c = this.#context(this.#above);
+
+		for (const [i, d] of DIGITS.entries()) {
+			const value = d.name in PARAMS ? state.values[d.name as Param] : state.counts[d.name as "fps"];
+			const { x, y } = digitsAt(l, i);
+			for (const [k, mask] of encodeNumber(value, d.digits).entries())
+				this.#glyphs[d.fromPage ? "green" : "red"].draw(c, x + k * PITCH * l.digit, y, mask);
+		}
+
+		for (const [i, bit] of BITS.entries()) light(c, l, i, bit, this.#level(bit));
+
+		const { glass, pitch } = l.lcd;
+		c.fillStyle = "#17240c";
+		c.beginPath();
+		for (const [row, chars] of wrap(state.message, COLUMNS, ROWS).entries())
+			for (const [column, char] of chars.entries())
+				for (const [dx, bits] of dots(char).entries())
+					for (let dy = 0; dy < 7; dy++)
+						if (bits & (1 << dy)) c.rect(glass.x + (column * 6 + dx) * pitch, glass.y + (row * 9 + dy) * pitch, pitch * 0.88, pitch * 0.88);
+		c.fill();
+
+		const b = buttonAt(l);
+		cap(c, b.x, b.y, b.size, this.#pressed);
 		return true;
 	}
 
-	// ------------------------------------------------------------ size
-
-	resize(w: number, h: number): void {
-		const measure = this.#base.getContext("2d")!;
-		measure.font = font(100, true);
-		const advance = measure.measureText("0").width / 100;
-		const l = (this.#layout = layoutBoard(w, h, advance));
-		const { dpr } = this.#world;
-		const set = (canvas: HTMLCanvasElement, width: number, height: number, pixels: number, most: number): number => {
-			const ratio = Math.min(dpr, most, Math.sqrt(pixels / (width * height)));
-			canvas.width = Math.round(width * ratio);
-			canvas.height = Math.round(height * ratio);
-			return ratio;
-		};
-		let ratio = set(this.#base, w, h, BASE_PIXELS, 3);
-		const c = this.#base.getContext("2d")!;
-		c.setTransform(ratio, 0, 0, ratio, 0, 0);
-		paintBoard(c, l);
-
-		ratio = this.#ratio = set(this.#slow, w, h, BASE_PIXELS, 2);
-		this.#slow.getContext("2d")!.setTransform(ratio, 0, 0, ratio, 0, 0);
-		const reach = l.r * 1.04;
-		this.#origin = { x: Math.floor(l.cx - reach), y: Math.floor(l.cy - reach) };
-		const size = Math.ceil(2 * reach);
-		this.#lightRatio = set(this.#lights, size, size, LIGHT_PIXELS, 2);
-		Object.assign(this.#lights.style, { left: `${this.#origin.x}px`, top: `${this.#origin.y}px`, width: `${size}px`, height: `${size}px` });
-
-		this.#shown.clear();
-		this.#glyphs.clear();
-
-		this.#side = l.matrix.columns.length;
-		this.#level = new Float32Array(this.#side ** 2);
-		this.#lit = new Float32Array(this.#side ** 2);
-		const x0 = l.matrix.columns[0]!, y0 = l.matrix.rows[0]!;
-		this.#places = l.snow.map((s) => Math.round((s.y - y0) / l.matrix.pitch) * this.#side + Math.round((s.x - x0) / l.matrix.pitch));
-		if (!this.#n || this.#world.still) this.#scatter();
-	}
-
-	// ------------------------------------------------------------ control
-
-	santa(): void {
-		this.#santaAt = this.#world.time + 0.3;
-	}
-
-	signal(way: "in" | "out"): void {
-		this.#blink[way] = this.#clock + BLINK;
+	/** Brightness of an LED, 0..1. */
+	#level(bit: Bit): number {
+		const { state } = this.#world;
+		if (bit.name === "santa") return state.values.santa;
+		const chain = BITS.indexOf(bit) - (BITS.length - LEDS.length);
+		if (chain >= 0) return state.leds[chain]! / 255;
+		// While there is a board, the globe is on, connected, and in this mode
+		return 1;
 	}
 
 	button(x: number, y: number): boolean {
-		const b = this.#layout.button;
-		const reach = Math.max(b.size * 0.65, 22);
-		return Math.abs(x - b.x) < reach && Math.abs(y - b.y) < reach;
+		if (!this.#layout) return false;
+		const b = buttonAt(this.#layout), { scale } = this.#layout;
+		return Math.max(Math.abs((x - this.#x) / scale - b.x), Math.abs((y - this.#y) / scale - b.y)) <= b.size * 0.65;
 	}
-
 	press(down: boolean): void {
 		this.#pressed = down;
 	}
+	shake(): void {}
+	push(): void {}
+	santa(): void {}
+	off(): void {}
+}
 
-	shake(force: number): void {
-		if (this.#world.still) return this.#scatter();
-		const r = this.#random;
-		// Snow from the ground joins in
-		const more = Math.min(FLAKES - this.#n, Math.round(170 * force));
-		for (let k = 0; k < more; k++) {
-			const i = this.#n++;
-			this.#place(i);
-			this.#x[i] = (r() - 0.5) * 1.2;
-			this.#y[i] = 0.58;
-		}
-		for (let i = 0; i < this.#n; i++) {
-			this.#vx[i]! += (r() - 0.5) * 5 * force;
-			this.#vy[i]! -= (0.2 + r()) * 4.2 * force;
-		}
+// ------------------------------------------------------------ places
+
+/** The middle of the first digit. */
+function digitsAt(l: BoardLayout, i: number): Cell {
+	const { x, y } = l.digits[i]!;
+	return { x: x - ((DIGITS[i]!.digits - 1) * PITCH * l.digit) / 2, y: y + l.name * 1.35 + (l.digit * BODY) / 2 };
+}
+function ledAt(l: BoardLayout, i: number): Cell {
+	const { x, y } = l.bits[i]!;
+	return { x: x - l.cell.w / 2 + (l.compact ? 9 : 20), y: y + l.cell.bit * (l.compact ? 0.5 : 0.4) };
+}
+function buttonAt(l: BoardLayout): Cell & { size: number } {
+	const size = l.compact ? 19 : 32;
+	// In a row of digits it stands where those stand
+	const low = l.button.y === l.digits.at(-1)!.y;
+	if (low) return { x: l.button.x, y: l.button.y + l.name * 1.35 + (l.digit * BODY) / 2, size };
+	return { x: l.button.x - l.cell.w / 2 + size * 0.8 + (l.compact ? 0 : 4), y: l.button.y + l.cell.bit * (l.compact ? 0.5 : 0.45), size };
+}
+
+// ------------------------------------------------------------ painting
+
+function box(c: Ctx, x: number, y: number, w: number, h: number, r: number, fill: string | CanvasGradient): void {
+	c.beginPath();
+	c.roundRect(x, y, w, h, r);
+	c.fillStyle = fill;
+	c.fill();
+}
+function disc(c: Ctx, x: number, y: number, r: number, fill: string | CanvasGradient): void {
+	c.beginPath();
+	c.arc(x, y, r, 0, 7);
+	c.fillStyle = fill;
+	c.fill();
+}
+/** The shadow of a part that stands `height` over the board. */
+function raised(c: Ctx, height: number, draw: () => void): void {
+	const { a } = c.getTransform();
+	c.save();
+	c.shadowColor = "rgba(0,10,8,.55)";
+	c.shadowBlur = height * 1.5 * a;
+	c.shadowOffsetX = c.shadowOffsetY = height * 0.7 * a;
+	draw();
+	c.restore();
+}
+function print(c: Ctx, text: string, x: number, y: number, size: number, bold = false, align: CanvasTextAlign = "center"): void {
+	c.font = `${bold ? 700 : 400} ${size}px ${FONT}`;
+	c.textAlign = align;
+	c.textBaseline = "middle";
+	c.fillStyle = bold ? SILK : SILK_DIM;
+	c.fillText(text, x, y);
+}
+
+/** Everything that does not change, switched off. */
+function paint(c: Ctx, l: BoardLayout): void {
+	const round = l.compact ? 6 : 12;
+	raised(c, 8, () => box(c, 0, 0, l.w, l.h, round, "#a39a62"));
+	const mask = c.createLinearGradient(0, 0, l.w * 0.6, l.h);
+	mask.addColorStop(0, "#12603f");
+	mask.addColorStop(1, "#0b472f");
+	box(c, 1.2, 1.2, l.w - 2.4, l.h - 2.4, round - 1, mask);
+	traces(c, l);
+	if (!l.compact) for (const x of [17, l.w - 17]) for (const y of [17, l.h - 17]) hole(c, x, y);
+
+	print(c, "/sys/class/snowglobe/globe0/", l.title.x, l.title.y, l.compact ? 10.5 : 14, true);
+	if (!l.compact) print(c, "debug: values from Linux (red), counted in the page (green)", l.title.x, l.title.y + 19, l.about);
+
+	screen(c, l);
+	for (const [i, d] of DIGITS.entries()) digits(c, l, i, d);
+	for (const [i, bit] of BITS.entries()) {
+		const { x, y } = ledAt(l, i);
+		const size = l.compact ? 8 : 11;
+		for (const s of [-1, 1]) box(c, x + s * size * 0.62 - size * 0.2, y - size * 0.4, size * 0.4, size * 0.8, 0.6, GOLD);
+		raised(c, 1.2, () => box(c, x - size / 2, y - size / 2, size, size, 1, "#d5d8d4"));
+		disc(c, x, y, size * 0.4, OFF[bit.color]);
+		const left = x + size * 1.15;
+		print(c, bit.name, left, l.compact ? y + 0.5 : y - 5, bit.name.length > 12 ? l.name * 0.88 : l.name, true, "left");
+		if (!l.compact) print(c, bit.about, left, y + 9, l.about, false, "left");
 	}
-
-	push(dx: number, dy: number): void {
-		const { r } = this.#layout;
-		for (let i = 0; i < this.#n; i++) {
-			this.#vx[i]! -= (dx / r) * 2;
-			this.#vy[i]! -= (dy / r) * 2;
-		}
+	const b = buttonAt(l);
+	const below = l.button.y === l.digits.at(-1)!.y;
+	if (below) {
+		print(c, "shake", l.button.x, l.button.y + l.name * 0.5, l.name, true);
+		if (!l.compact) print(c, "press", l.button.x, l.button.y + l.name * 1.35 + l.digit * BODY + l.about, l.about);
+	} else {
+		print(c, "shake", b.x + b.size * 0.85, l.compact ? b.y : b.y - 6, l.name, true, "left");
+		if (!l.compact) print(c, "press", b.x + b.size * 0.85, b.y + 8, l.about, false, "left");
 	}
+	for (const sx of [-1, 1]) for (const dy of [-0.3, 0.3]) box(c, b.x + sx * b.size * 0.58 - 2.5, b.y + dy * b.size - 1.5, 5, 3, 0.5, "#c3c7ca");
+	const plate = c.createLinearGradient(b.x, b.y - b.size / 2, b.x, b.y + b.size / 2);
+	plate.addColorStop(0, "#d6dadc");
+	plate.addColorStop(1, "#8d9397");
+	raised(c, 3, () => box(c, b.x - b.size / 2, b.y - b.size / 2, b.size, b.size, 2, plate));
+}
 
-	off(): void {
-		this.#on = false;
-		if (this.#layout) this.draw(0);
+/** Two sides: lines along the rows on this one, down the edge on the other, vias between. */
+function traces(c: Ctx, l: BoardLayout): void {
+	const lanes = l.compact ? 2 : 3, gap = l.compact ? 2.6 : 5;
+	const left = l.compact ? 4 : 12;
+	const rows = [...new Set(l.digits.map((d) => d.y))].map((y) => y + l.name * 1.35 + (l.digit * BODY) / 2);
+	const top = l.lcd.y + l.lcd.h / 2;
+	const lane = (k: number) => (k - (lanes - 1) / 2) * gap;
+	c.lineJoin = "round";
+	c.lineWidth = l.compact ? 1 : 1.7;
+	c.strokeStyle = "rgba(4,40,26,.6)";
+	c.beginPath();
+	for (let k = 0; k < lanes; k++) {
+		c.moveTo(left + k * gap, top + lane(k));
+		c.lineTo(left + k * gap, rows.at(-1)! + lane(k));
 	}
-
-	// ------------------------------------------------------------ drawing
-
-	draw(dt: number): boolean {
-		const world = this.#world;
-		this.#clock = performance.now() / 1000;
-		const { night } = palette(world.now.time_of_day, 0);
-		const veil = lerp(0, 0.2, night).toFixed(2);
-		if (this.#veil.style.opacity !== veil) this.#veil.style.opacity = veil;
-		this.#drawSlow();
-		if (!world.still) this.#fall(dt);
-		else if (this.#n !== this.#target()) this.#scatter();
-		this.#drawLights(dt);
-		return false;
+	c.stroke();
+	c.strokeStyle = "#2b8a5c";
+	c.beginPath();
+	for (const [i, y] of [top, ...rows].entries())
+		for (let k = 0; k < lanes; k++) {
+			c.moveTo(left + k * gap, y + lane(k));
+			c.lineTo(i ? l.digits.filter((d) => d.y === l.digits[0]!.y).at(-1)!.x : l.lcd.x + 10, y + lane(k));
+		}
+	c.stroke();
+	for (const y of [top, ...rows]) for (let k = 0; k < lanes; k++) {
+		disc(c, left + k * gap, y + lane(k), l.compact ? 1.4 : 2.4, GOLD);
+		disc(c, left + k * gap, y + lane(k), l.compact ? 0.6 : 1, "#06241a");
 	}
+}
 
-	#glyph(h: number, color: "red" | "green"): Glyphs {
-		const key = `${h}${color}`;
-		let glyphs = this.#glyphs.get(key);
-		if (!glyphs) {
-			glyphs = color === "red" ? new Glyphs(h, this.#ratio, "#ff5340", "rgba(255,40,24,.8)") : new Glyphs(h, this.#ratio, "#7df58d", "rgba(50,230,90,.7)");
-			this.#glyphs.set(key, glyphs);
-		}
-		return glyphs;
-	}
+function hole(c: Ctx, x: number, y: number): void {
+	disc(c, x, y, 10, GOLD);
+	disc(c, x, y, 5.6, "#161b1e");
+}
 
-	/** Displays and LEDs that seldom change: only those that did are drawn. */
-	#drawSlow(): void {
-		const l = this.#layout;
-		const { state, leds } = this.#world;
-		const c = this.#slow.getContext("2d")!;
-		for (const d of l.displays) {
-			const digits = this.#on ? this.#digits(d) : [];
-			const key = digits.join();
-			if (this.#shown.get(d.name) === key) continue;
-			this.#shown.set(d.name, key);
-			const b = d.body;
-			c.clearRect(b.x - 6, b.y - 6, b.w + 12, b.h + 12);
-			const counter = d.name in state.counts;
-			const glyphs = this.#glyph(d.h, counter ? "green" : "red");
-			for (const [i, mask] of digits.entries()) glyphs.draw(c, digitX(d, i), d.y, mask);
-			if (d.name === "time_of_day" && digits.length) {
-				c.fillStyle = "#ff5340";
-				colon(c, colonX(d), d.y, d.h);
-			}
-		}
-		const single = (name: string, at: { x: number; y: number }, level: number, picture: HTMLCanvasElement) => {
-			const key = (this.#on ? level : 0).toFixed(2);
-			if (this.#shown.get(name) === key) return;
-			this.#shown.set(name, key);
-			const r = l.ledSize * 2.6;
-			c.clearRect(at.x - r, at.y - r, 2 * r, 2 * r);
-			if (key === "0.00") return;
-			c.globalAlpha = Number(key);
-			c.drawImage(picture, at.x - r, at.y - r, 2 * r, 2 * r);
-			c.globalAlpha = 1;
-		};
-		for (const [i, at] of l.chains.entries()) single(`chain${i}`, at, leds[i]!, this.#tree[i]!);
-		const blink = (until: number) => (!this.#world.still && until > this.#clock ? 1 : 0);
-		single("enable", l.status.enable, 1, this.#tree[1]!);
-		single("connected", l.status.connected, 1, this.#tree[1]!);
-		single("rx", l.status.rx, blink(this.#blink.in), this.#tree[3]!);
-		single("tx", l.status.tx, blink(this.#blink.out), this.#tree[3]!);
-		const pressed = String(this.#pressed);
-		if ((this.#shown.get("button") ?? "false") !== pressed) {
-			const { x, y, size } = l.button;
-			c.clearRect(x - size / 2, y - size / 2, size, size);
-			if (this.#pressed) cap(c, x, y, size, true);
-		}
-		this.#shown.set("button", pressed);
-	}
+function digits(c: Ctx, l: BoardLayout, i: number, d: Digits): void {
+	const { x, y } = l.digits[i]!;
+	const first = digitsAt(l, i);
+	const w = (d.digits + 0.25) * PITCH * l.digit, h = l.digit * BODY;
+	print(c, d.name, x, y + l.name * 0.5, l.name, true);
+	raised(c, 3, () => box(c, x - w / 2, first.y - h / 2, w, h, 2, "#101214"));
+	c.fillStyle = d.fromPage ? "#17251c" : "#2b171a";
+	for (let k = 0; k < d.digits; k++) unlit(c, first.x + k * PITCH * l.digit, first.y, l.digit);
+	if (!l.compact) print(c, d.about, x, first.y + h / 2 + l.about * 0.95, l.about);
+}
 
-	#digits(d: Display): number[] {
-		const { state, still } = this.#world;
-		const { values, counts } = state;
-		if (d.name === "message") {
-			const m = this.#message;
-			if (m.text !== state.message) Object.assign(m, { text: state.message, digits: encode(state.message), since: this.#clock });
-			const room = d.digits;
-			const { digits } = m;
-			if (digits.length <= room) return [...Array<number>((room - digits.length) >> 1).fill(0), ...digits];
-			// It stands for a moment, then runs, one digit at a time
-			const turn = digits.length + 4;
-			const step = still ? 0 : Math.max(0, Math.floor((this.#clock - m.since - 1.2) / SCROLL)) % turn;
-			return Array.from({ length: room }, (_, i) => digits[(step + i) % turn] ?? 0);
-		}
-		if (d.name === "time_of_day") {
-			const t = values.time_of_day;
-			return encode(String(Math.floor(t / 60)).padStart(2, "0") + String(t % 60).padStart(2, "0"));
-		}
-		return encodeNumber(d.name in counts ? counts[d.name as Count] : values[d.name as Param], d.digits);
-	}
+/** The display of the message, with all dots off. */
+function screen(c: Ctx, l: BoardLayout): void {
+	const { x, y, w, h, pitch, glass } = l.lcd;
+	const text = y - l.name * 0.8;
+	print(c, "message", x, text, l.name, true, "left");
+	print(c, "string, 60 bytes", x + w, text, l.compact ? 9.5 : l.about, false, "right");
+	raised(c, 5, () => box(c, x, y, w, h, 3, "#1b1e20"));
+	const edge = l.compact ? 4 : 8;
+	const light = c.createLinearGradient(x, y, x, y + h);
+	light.addColorStop(0, "#b4d046");
+	light.addColorStop(1, "#9cbc34");
+	box(c, x + edge, y + edge, w - 2 * edge, h - 2 * edge, 2, light);
+	c.fillStyle = "rgba(60,84,16,.13)";
+	c.beginPath();
+	for (let row = 0; row < ROWS; row++) for (let column = 0; column < COLUMNS; column++)
+		for (let dx = 0; dx < 5; dx++) for (let dy = 0; dy < 7; dy++)
+			c.rect(glass.x + (column * 6 + dx) * pitch, glass.y + (row * 9 + dy) * pitch, pitch * 0.88, pitch * 0.88);
+	c.fill();
+}
 
-	// ------------------------------------------------------------ the snow
+function light(c: Ctx, l: BoardLayout, i: number, bit: Bit, level: number): void {
+	if (level <= 0) return;
+	const { x, y } = ledAt(l, i);
+	const r = l.compact ? 9 : 14, rgb = LIGHT[bit.color];
+	// The eye sees half the current as more than half the light
+	const seen = level ** 0.6;
+	const glow = c.createRadialGradient(x, y, 0, x, y, r);
+	glow.addColorStop(0, `rgba(${rgb},${0.75 * seen})`);
+	glow.addColorStop(0.35, `rgba(${rgb},${0.35 * seen})`);
+	glow.addColorStop(1, `rgba(${rgb},0)`);
+	disc(c, x, y, r, glow);
+	disc(c, x, y, l.compact ? 3.2 : 4.4, `rgba(${rgb},${seen})`);
+	disc(c, x, y, l.compact ? 1.5 : 2.2, `rgba(255,255,255,${0.7 * seen})`);
+}
 
-	#target(): number {
-		return Math.round(160 * (this.#world.now.snow / 100) ** 1.1);
-	}
-
-	#place(i: number): void {
-		const r = this.#random;
-		this.#x[i] = (r() * 2 - 1) * 1.25;
-		this.#y[i] = -1 - r() * 0.15;
-		this.#vx[i] = this.#vy[i] = 0;
-		this.#pace[i] = 0.65 + 0.7 * r();
-	}
-
-	#scatter(): void {
-		this.#n = this.#target();
-		for (let i = 0; i < this.#n; i++) {
-			this.#place(i);
-			this.#y[i] = this.#random() * 1.65 - 1;
-		}
-	}
-
-	#fall(dt: number): void {
-		const wind = this.#world.now.wind / 100;
-		const target = this.#target();
-		for (let k = Math.ceil(dt * 60); k > 0 && this.#n < target; k--) this.#place(this.#n++);
-		const slow = Math.exp(-dt * 2.4);
-		for (let i = 0; i < this.#n; i++) {
-			const pace = this.#pace[i]!;
-			const fall = FALL * pace * (1 + 0.8 * Math.abs(wind));
-			this.#vx[i]! *= slow;
-			this.#vy[i]! *= slow;
-			this.#x[i]! += dt * (this.#vx[i]! + wind * 1.5 * pace + 0.03 * Math.sin(this.#world.time * 1.3 + i));
-			this.#y[i]! += dt * (this.#vy[i]! + fall);
-			if (this.#x[i]! > 1.25) this.#x[i]! -= 2.5;
-			else if (this.#x[i]! < -1.25) this.#x[i]! += 2.5;
-			if (this.#y[i]! < -1.2) this.#y[i] = -1.2;
-			if (this.#y[i]! < groundLine(this.#x[i]!)) continue;
-			if (this.#n > target) {
-				// Fewer flakes: the last one takes its place
-				const last = --this.#n;
-				for (const a of [this.#x, this.#y, this.#vx, this.#vy, this.#pace]) a[i] = a[last]!;
-			} else {
-				this.#place(i);
-			}
-		}
-	}
-
-	/** Which LEDs of the matrix the flakes and the snow on the ground light up. */
-	#matrix(dt: number): void {
-		const { r, matrix } = this.#layout;
-		const { now, fresh } = this.#world;
-		const side = this.#side, half = (side - 1) / 2;
-		const level = this.#level.fill(0);
-		const scale = r / matrix.pitch;
-		const reach = lerp(0.72, 2.3, (now.flake_size - 1) / 9);
-		const bright = lerp(0.85, 1, (now.flake_size - 1) / 9);
-		for (let i = 0; i < this.#n; i++) {
-			const x = this.#x[i]! * scale + half, y = this.#y[i]! * scale + half;
-			for (let gy = Math.max(0, Math.ceil(y - reach)); gy <= y + reach && gy < side; gy++)
-				for (let gx = Math.max(0, Math.ceil(x - reach)); gx <= x + reach && gx < side; gx++) {
-					const d = 1 - Math.hypot(gx - x, gy - y) / reach;
-					if (d > 0) level[gy * side + gx]! += d * bright * 1.75;
-				}
-		}
-		const cover = (now.snow_cover / 100) * lerp(0.45, 1, fresh);
-		const fade = dt ? Math.exp(-dt * 11) : 0;
-		for (let gy = 0; gy < side; gy++)
-			for (let gx = 0; gx < side; gx++) {
-				const i = gy * side + gx;
-				const u = (gx - half) / scale, v = (gy - half) / scale;
-				if (v > 0.5) {
-					// Snow fills the globe from the bottom
-					const top = lerp(1.0, groundLine(u), cover);
-					level[i] = Math.max(v < groundLine(u) ? level[i]! : 0, cover > 0 ? clamp((v - top) * scale + 0.75) * 0.62 : 0);
-				}
-				this.#lit[i] = Math.max(Math.min(1, level[i]!), this.#lit[i]! * fade);
-			}
-	}
-
-	// ------------------------------------------------------------ the LEDs in the globe
-
-	#drawLights(dt: number): void {
-		const l = this.#layout;
-		const { now, leds, time, still, fresh } = this.#world;
-		const c: Ctx = this.#lights.getContext("2d")!;
-		const { x: ox, y: oy } = this.#origin;
-		c.setTransform(1, 0, 0, 1, 0, 0);
-		c.clearRect(0, 0, this.#lights.width, this.#lights.height);
-		if (!this.#on) return;
-		c.setTransform(this.#lightRatio, 0, 0, this.#lightRatio, -ox * this.#lightRatio, -oy * this.#lightRatio);
-		c.globalCompositeOperation = "lighter";
-		const put = (picture: HTMLCanvasElement, at: { x: number; y: number }, level: number, r: number) => {
-			if (level < 0.02) return;
-			c.globalAlpha = Math.min(1, level);
-			c.drawImage(picture, at.x - r, at.y - r, 2 * r, 2 * r);
-		};
-
-		this.#matrix(dt);
-		const small = l.ledSize * 2.6;
-		for (const [i, at] of l.snow.entries()) put(this.#white, at, this.#lit[this.#places[i]!]!, small);
-		const cover = (now.snow_cover / 100) * lerp(0.3, 1, fresh);
-		for (const [i, at] of l.roof.entries()) put(this.#white, at, clamp(cover * 1.8 - (i >> 1) * 0.3), small);
-
-		const big = l.ledSize * 3.7;
-		const twinkle = still ? 0 : now.twinkle / 100;
-		for (const b of l.tree) {
-			const wave = 0.5 + 0.5 * Math.sin(time * (1.6 + (b.phase % 1)) + b.phase);
-			put(this.#tree[b.chain]!, b, (now.lights / 100) * leds[b.chain]! * (1 - twinkle * wave * wave), big);
-		}
-		put(this.#warm, l.star, now.star / 100, l.ledSize * 8);
-		for (const at of l.windows) put(this.#warm, at, now.windows / 100, l.ledSize * 4.5);
-
-		for (const a of l.aurora) {
-			const u = a.at * 6.283;
-			const wave = 0.5 + 0.35 * Math.sin(u * 1.3 + time * 0.5 + a.row * 0.8) + 0.25 * Math.sin(u * 3.1 - time * 0.8 + a.row);
-			const hue = clamp(0.5 + 0.6 * Math.sin(u * 0.7 - time * 0.23) + a.row * 0.2, 0, 0.999) * 3;
-			put(this.#aurora[Math.floor(hue)]!, a, (now.aurora / 100) * clamp(wave), big * 0.95);
-		}
-
-		const { wind, smoke } = now;
-		for (const s of l.smoke) {
-			// The smoke leans with the wind, more the higher it is
-			const lean = clamp(1.15 - Math.abs(s.aside - (wind / 100) * 2.2 * s.up));
-			const puff = still ? 0.7 : 0.55 + 0.45 * Math.sin(time * 2.4 - s.up * 5.5);
-			put(this.#grey, s, (smoke / 100) * lean * puff * (1 - 0.45 * s.up) * 1.15, small);
-		}
-
-		if (now.santa) this.#drawSanta(put, big);
-		c.globalAlpha = 1;
-		c.globalCompositeOperation = "source-over";
-	}
-
-	#drawSanta(put: (picture: HTMLCanvasElement, at: { x: number; y: number }, level: number, r: number) => void, size: number): void {
-		const { santa } = this.#layout;
-		const n = santa.length;
-		const t = (this.#world.time - this.#santaAt) / SANTA_FLIGHT;
-		const way = (i: number) => santa[this.#santaWay > 0 ? i : n - 1 - i]!;
-		if (t > 1) {
-			this.#santaAt = this.#world.time + SANTA_PAUSE;
-			this.#santaWay = -this.#santaWay;
-		}
-		// Between two flights the sleigh waits at one end
-		if (t < 0 || t > 1 || this.#world.still) return put(this.#tree[0]!, t > 1 ? way(0) : way(0), 0.85, size);
-		const head = t * (n + 5);
-		for (let i = 0; i < n; i++) {
-			const behind = head - i;
-			if (behind < 0 || behind > 6) continue;
-			put(behind < 1 ? this.#tree[0]! : this.#warm, way(i), behind < 1 ? 1 : 1 - behind / 6, size);
-		}
-	}
+/** The plunger of the button. */
+function cap(c: Ctx, x: number, y: number, size: number, pressed: boolean): void {
+	const r = size * 0.31;
+	const top = c.createRadialGradient(x - r * 0.4, y - r * 0.5, 0, x, y, r);
+	top.addColorStop(0, pressed ? "#34383b" : "#5a6064");
+	top.addColorStop(1, pressed ? "#15171a" : "#22262a");
+	if (pressed) disc(c, x, y, r * 0.92, top);
+	else raised(c, 2.5, () => disc(c, x, y, r, top));
 }

@@ -96,7 +96,7 @@ test("the demo shows both modes and puts everything back", () => {
 	});
 	assert.equal(r.status, 0, r.stderr);
 	assert.ok(r.stdout.indexOf("on a board") >= 0 && r.stdout.indexOf("on a board") < r.stdout.indexOf("as a village"));
-	assert.equal(r.stdout.match(/^A storm$/gm)?.length, 2);
+	assert.equal(r.stdout.match(/^A storm$/gm)?.length, 1);
 	assert.equal(read("mode"), "scene");
 	assert.equal(read("wind"), "-7");
 	assert.equal(read("message"), "Hello  you");

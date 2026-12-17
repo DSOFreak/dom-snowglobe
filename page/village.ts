@@ -94,6 +94,7 @@ export class Village implements View {
 		return painted;
 	}
 
+	readonly animated = true;
 	get settled(): boolean {
 		return !this.#differs(this.#look());
 	}
@@ -115,7 +116,6 @@ export class Village implements View {
 		return false;
 	}
 	press(): void {}
-	signal(): void {}
 	off(): void {}
 
 	#weather(dt: number): Weather {

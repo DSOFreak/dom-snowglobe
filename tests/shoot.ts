@@ -13,7 +13,7 @@ const shots: Record<string, [w: number, h: number, options: string, wait?: numbe
 	rawtall: [390, 800, "mode=raw"],
 	rawstorm: [700, 850, "mode=raw&snow=100&wind=90&flake_size=6&snow_cover=100"],
 	raw2x: [700, 850, "mode=raw", 3000, 2],
-	rawday: [700, 850, "mode=raw&time_of_day=720&snow=25&wind=-40"],
+	rawday: [700, 850, "mode=raw&time_of_day=720&snow=25&wind=-40&santa=0&red=0&blue=60"],
 	rawoff: [700, 850, "mode=raw&lights=0&star=0&windows=0&aurora=0&smoke=0&snow=0&snow_cover=0&santa=0"],
 	rawbig: [1200, 700, "mode=raw&message=Frohe%20Weihnachten%20und%20ein%20gutes%20neues%20Jahr%20ihr%20Lieben!"],
 	rawnarrow: [215, 850, "mode=raw"],

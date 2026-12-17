@@ -5,9 +5,9 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Command, COUNTS, MODES, PARAMS, commands, defaultState, parseLine } from "../page/link.ts";
-import { layoutBoard } from "../page/board-layout.ts";
-import { Router } from "../page/router.ts";
-import { encode, encodeNumber } from "../page/segments.ts";
+import { BITS, COLUMNS, DIGITS, ROWS, layoutBoard } from "../page/board-layout.ts";
+import { dots, wrap } from "../page/dots.ts";
+import { encodeNumber } from "../page/segments.ts";
 import { type FakeConnection, fakeConnection, fakePage, settle } from "./fakes.ts";
 
 test("the table of parameters is the driver's", () => {
@@ -130,54 +130,59 @@ test("the mode can change at any time, also twice at once", async () => {
 	assert.deepEqual(page.warnings, []);
 });
 
-test("the board shows every parameter and has its name printed on it", () => {
-	for (const [w, h] of [[700, 850], [900, 700], [390, 500], [390, 800], [320, 1200], [1600, 300], [2560, 1440], [60, 40]] as const) {
-		const l = layoutBoard(w + 52, h + 52, 0.602);
-		const print = l.labels.map((t) => t.text).join(" ");
-		if (w >= 390) for (const name of [...Object.keys(PARAMS), ...COUNTS, "message", "mode", "shake", "enable", "connected", "red", "green", "blue", "amber"])
-			assert.ok(print.split(/\s+/).includes(name), `${w}x${h}: ${name}`);
-		assert.equal(l.displays.length, 9);
-		for (const t of l.labels) if (t.bold) assert.ok(t.size >= 10, "legible");
-	}
+const PANES = [[700, 850], [900, 700], [390, 500], [390, 800], [320, 1200], [1600, 300], [2560, 1440], [60, 40]] as const;
+
+test("every file of the driver has one part on the board", () => {
+	const parts = [...DIGITS, ...BITS].map((p) => p.name);
+	const files = [...Object.keys(PARAMS), ...COUNTS, "enable", "connected", "mode", "globe0:red:tree", "globe0:green:tree", "globe0:blue:tree", "globe0:amber:tree"];
+	assert.deepEqual(parts.toSorted(), files.toSorted());
+	// Integers have room for their longest value
+	for (const d of DIGITS) if (d.name in PARAMS)
+		for (const value of PARAMS[d.name as keyof typeof PARAMS]) assert.ok(String(value).length <= d.digits, d.name);
 });
 
-test("print stays on the board, displays do not overlap", () => {
-	for (const [w, h] of [[700, 850], [900, 700], [390, 500], [390, 800], [1200, 700], [560, 640], [2560, 1440]] as const) {
-		const l = layoutBoard(w + 52, h + 52, 0.602);
-		for (const t of l.labels) {
-			const width = t.text.length * 0.602 * t.size;
-			const x = t.align === "left" ? t.x : t.align === "right" ? t.x - width : t.x - width / 2;
-			assert.ok(x >= l.board.x && x + width <= l.board.x + l.board.w && t.y > l.board.y && t.y < l.board.y + l.board.h, `${w}x${h}: ${t.text}`);
+test("the parts lie on the board and not on each other, the print is legible", () => {
+	for (const [w, h] of PANES) {
+		const l = layoutBoard(w, h);
+		assert.ok(l.w * l.scale <= w + 0.01 && l.h * l.scale <= h + 0.01, `${w}x${h}: fits`);
+		if (w >= 390 && h >= 500) assert.ok(l.name * l.scale >= 9.5, `${w}x${h}: ${l.name * l.scale}`);
+		const cells = [...l.digits.map((c) => ({ ...c, h: l.cell.digit })), ...[...l.bits, l.button].map((c) => ({ ...c, h: l.cell.bit }))];
+		for (const [i, a] of cells.entries()) {
+			assert.ok(a.x - l.cell.w / 2 >= 0 && a.x + l.cell.w / 2 <= l.w + 0.01 && a.y >= l.lcd.y + l.lcd.h && a.y + a.h <= l.h, `${w}x${h}: cell ${i}`);
+			for (const b of cells.slice(i + 1)) assert.ok(Math.abs(a.x - b.x) >= l.cell.w - 0.01 || Math.abs(a.y - b.y) >= Math.min(a.h, b.h) - 0.01, `${w}x${h}: cell ${i}`);
 		}
-		for (const [i, { body: a }] of l.displays.entries()) for (const { body: b } of l.displays.slice(i + 1))
-			assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `${w}x${h}`);
-	}
-});
-
-test("traces of one layer never cross", () => {
-	const router = new Router(0, 0, 300, 300, 5);
-	const random = [...Array(60)].map((_, i) => ((i * 7919) % 59) * 5);
-	router.connect(Array.from({ length: 15 }, (_, i) => ({ a: [random[4 * i]!, random[4 * i + 1]!], b: [random[4 * i + 2]!, random[4 * i + 3]!] })));
-	const { traces } = router.routes;
-	assert.ok(traces.length > 5);
-	const segments = traces.flatMap((t, net) => t.points.slice(1).map((b, i) => ({ net, layer: t.layer, a: t.points[i]!, b })));
-	const side = (p: number[], q: number[], s: number[]) => Math.sign((q[0]! - p[0]!) * (s[1]! - p[1]!) - (q[1]! - p[1]!) * (s[0]! - p[0]!));
-	for (const s of segments) {
-		const dx = Math.abs(s.a[0] - s.b[0]), dy = Math.abs(s.a[1] - s.b[1]);
-		assert.ok(dx === 0 || dy === 0 || dx === dy, "45 degrees");
-		for (const t of segments) if (t.net !== s.net && t.layer === s.layer)
-			assert.ok(!(side(s.a, s.b, t.a) * side(s.a, s.b, t.b) < 0 && side(t.a, t.b, s.a) * side(t.a, t.b, s.b) < 0), "crossing");
 	}
 });
 
 test("7-segment digits", () => {
-	assert.deepEqual(encodeNumber(-40, 4), [0, ...encode("-40")]);
-	assert.deepEqual(encodeNumber(12345, 4), encode("2345"), "a counter rolls over");
-	assert.deepEqual(encode("8"), [127]);
-	assert.deepEqual(encode("8."), [255]);
-	assert.deepEqual(encode("Zürich"), encode("ZURICH"));
-	assert.deepEqual(encode("🎄"), [0]);
-	for (const c of "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") assert.notEqual(encode(c)[0], 0, c);
+	assert.deepEqual(encodeNumber(-8, 4), [0, 0, 64, 127]);
+	assert.deepEqual(encodeNumber(12345, 4), encodeNumber(2345, 4), "a counter rolls over");
+	assert.equal(new Set("0123456789".split("").map((c) => encodeNumber(Number(c), 1)[0])).size, 10);
+});
+
+test("the message on the dot matrix", () => {
+	const lines = (text: string) => wrap(text, COLUMNS, ROWS).map((l) => l.join(""));
+	assert.deepEqual(lines("Merry Christmas"), ["Merry Christmas"]);
+	assert.deepEqual(lines("Frohe Weihnachten und ein gutes neues Jahr ihr Lieben!"), ["Frohe Weihnachten", "und ein gutes neues", "Jahr ihr Lieben!"]);
+	assert.equal(lines("W".repeat(60)).join(""), "W".repeat(60), "the longest message fits");
+	assert.equal(lines("a ".repeat(30)).join("").replaceAll(" ", ""), "a".repeat(30));
+	const all = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i));
+	assert.equal(new Set(all.map((c) => dots(c).join())).size, 95, "every character looks different");
+	for (const c of [...all, ..."äöüÄÖÜßéèç°🎄漢"]) assert.ok(dots(c).length === 5 && dots(c).every((column) => column >= 0 && column < 128), c);
+	assert.notDeepEqual(dots("ä"), dots("a"));
+	assert.deepEqual(dots("é"), dots("e"));
+});
+
+test("the board is drawn only when something changes", async () => {
+	const page = await fakePage();
+	const conn = fakeConnection();
+	page.connect(conn);
+	await conn.send(RAW);
+	page.frames(10);
+	assert.equal(page.frames(10), 0);
+	await conn.send("set wind 5\n");
+	assert.ok(page.frames(10) > 0);
+	assert.equal(page.frames(10), 0);
 });
 
 test("a second connection takes the place of the first", async () => {
@@ -212,7 +217,7 @@ test("with reduced motion the scene stands still until something changes", async
 	const page = await fakePage({ reducedMotion: true });
 	const conn = fakeConnection();
 	page.connect(conn);
-	await conn.send(RAW);
+	await conn.send(SCENE);
 	page.frames(10);
 	assert.equal(page.frames(10), 0);
 	await conn.send("set time_of_day 720\n");
@@ -227,6 +232,7 @@ test("an emptied page ends the scene and the connection", async () => {
 	await conn.send(RAW);
 	page.frames(5);
 	page.background.replaceChildren();
+	page.ticks();
 	page.frames(2);
 	assert.equal(page.frames(10), 0);
 	assert.equal(conn.closed, true);

@@ -1,46 +1,19 @@
 // SPDX-License-Identifier: MIT
-// 7-segment digits: which segments make a character, and how they look.
+// 7-segment digits: which segments make a figure, and how they look.
 
 /** Bits of the segments: a top, then clockwise to f, g in the middle, and the point. */
-const A = 1, B = 2, C = 4, D = 8, E = 16, F = 32, G = 64;
-export const POINT = 128;
+const A = 1, B = 2, C = 4, D = 8, E = 16, F = 32, G = 64, POINT = 128;
 
-/** As near as seven segments come to a letter. M and W take one digit, like everything else. */
-const GLYPHS: Record<string, number> = {
+const FIGURES: Record<string, number> = {
 	0: A | B | C | D | E | F, 1: B | C, 2: A | B | G | E | D, 3: A | B | G | C | D, 4: F | G | B | C,
-	5: A | F | G | C | D, 6: A | F | G | E | C | D, 7: A | B | C, 8: 127, 9: A | B | C | D | F | G,
-	A: A | B | C | E | F | G, B: C | D | E | F | G, C: A | D | E | F, D: B | C | D | E | G, E: A | D | E | F | G,
-	F: A | E | F | G, G: A | C | D | E | F, H: B | C | E | F | G, I: E | F, J: B | C | D | E, K: A | C | E | F | G,
-	L: D | E | F, M: A | B | C | E | F, N: C | E | G, O: C | D | E | G, P: A | B | E | F | G, Q: A | B | C | F | G,
-	R: E | G, S: A | F | G | C | D, T: D | E | F | G, U: C | D | E, V: B | C | D | E | F, W: B | C | D | E | F,
-	X: B | C | E | F | G, Y: B | C | D | F | G, Z: A | B | G | E | D,
-	"-": G, _: D, "=": D | G, "'": F, '"': B | F, "?": A | B | E | G, "/": B | E | G, "\\": C | F | G,
-	"(": A | D | E | F, ")": A | B | C | D, "[": A | D | E | F, "]": A | B | C | D, "°": A | B | F | G,
-	"+": E | F | G, "*": A | B | F | G, "&": A | C | D | E | F | G, "<": D | E | G, ">": C | D | G,
+	5: A | F | G | C | D, 6: A | F | G | E | C | D, 7: A | B | C, 8: A | B | C | D | E | F | G, 9: A | B | C | D | F | G,
+	"-": G, " ": 0,
 };
-
-/** The segments for a text, one number per digit. A point shares the digit before it. */
-export function encode(text: string): number[] {
-	const digits: number[] = [];
-	// Umlauts lose their dots, as they do on a real one
-	for (const char of text.normalize("NFD").replace(/\p{M}/gu, "").replaceAll("ß", "ss").toUpperCase()) {
-		const last = digits.length - 1;
-		if (char === "." || char === "," || char === ":" || char === ";") {
-			if (last >= 0 && digits[last]! < POINT) digits[last]! |= POINT;
-			else digits.push(POINT);
-		} else if (char === "!") {
-			digits.push(B | C | POINT);
-		} else {
-			digits.push(GLYPHS[char] ?? 0);
-		}
-	}
-	return digits;
-}
 
 /** A number at the right end of `width` digits. What does not fit is cut off at the left, as a counter rolls over. */
 export function encodeNumber(value: number, width: number): number[] {
 	const text = String(value);
-	return encode(text.length > width ? text.slice(-width) : text.padStart(width));
+	return [...(text.length > width ? text.slice(-width) : text.padStart(width))].map((c) => FIGURES[c]!);
 }
 
 /** Proportions, in heights of a digit. */
@@ -80,16 +53,6 @@ function trace(c: Ctx, h: number, mask: number): void {
 		c.moveTo(w + h * 0.2, half);
 		c.arc(w + h * 0.13, half, h * 0.07, 0, 7);
 	}
-}
-
-/** Two dots between digits, as a clock has them. */
-export function colon(c: Ctx, x: number, y: number, h: number): void {
-	c.beginPath();
-	for (const dy of [-0.2, 0.2]) {
-		c.moveTo(x - dy * h * SLANT + h * 0.065, y + dy * h);
-		c.arc(x - dy * h * SLANT, y + dy * h, h * 0.065, 0, 7);
-	}
-	c.fill();
 }
 
 /** All segments of a digit in the current colour: what is seen of them while they are off. */

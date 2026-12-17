@@ -72,6 +72,7 @@ export async function fakePage({ reducedMotion = false } = {}) {
 	const visibility: (() => void)[] = [];
 	let frames: ((now: number) => void)[] = [];
 	let timers: { f: () => void; id: number }[] = [];
+	const intervals: (() => void)[] = [];
 	let id = 0;
 	let now = 1000;
 	const document = {
@@ -89,8 +90,8 @@ export async function fakePage({ reducedMotion = false } = {}) {
 		requestAnimationFrame: (f: (now: number) => void) => void frames.push(f),
 		setTimeout: (f: () => void) => (timers.push({ f, id: ++id }), id),
 		clearTimeout: (t: number) => void (timers = timers.filter((x) => x.id !== t)),
-		setInterval: () => 0,
-		clearInterval() {},
+		setInterval: (f: () => void) => (intervals.push(f), intervals.length),
+		clearInterval: (i: number) => void delete intervals[i - 1],
 	});
 	console.warn = (e: unknown) => void warnings.push(e);
 
@@ -106,6 +107,8 @@ export async function fakePage({ reducedMotion = false } = {}) {
 		background, warnings,
 		connect: (conn: Connection) => onConnection(conn),
 		timers: runTimers,
+		/** All intervals are over once. */
+		ticks: () => intervals.forEach((f) => f()),
 		/** Let the display show n frames; returns how many the scene drew. */
 		frames(n: number): number {
 			let drawn = 0;

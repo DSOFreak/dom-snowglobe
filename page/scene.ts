@@ -9,7 +9,8 @@
 //  - What stands still is painted only when it changes. Only lights, snow and
 //    smoke are drawn in every frame.
 //  - At most 30 frames per second, 20 without a GPU, less snow on a slow machine.
-//  - No frames at all while the page is hidden or with reduced motion.
+//  - No frames at all while the page is hidden or with reduced motion. The
+//    board is drawn only when a value changes.
 
 import { Board } from "./board.ts";
 import { type Command, type Connection, LEDS, type Mode, type Param, PORT, Reporter, type Vsock, commands, defaultState } from "./link.ts";
@@ -143,7 +144,6 @@ class Scene {
 				this.#shake(command.strength / 100);
 				break;
 		}
-		this.#view?.signal("in");
 		this.#wake();
 	}
 
@@ -220,7 +220,8 @@ class Scene {
 		const view = this.#view!;
 		if (!this.#w) return;
 		const begin = performance.now();
-		const still = (world.still = this.#still.matches);
+		world.still = this.#still.matches;
+		const still = world.still || !view.animated;
 		const pause = this.#slow || world.quality < 0.55 ? SLOW_FRAME_MS : FRAME_MS;
 		// `now` is the time of the display's frame, which can lie well before
 		// this call: then the timer below was too early
@@ -271,16 +272,13 @@ class Scene {
 		this.#renders = 0;
 	}
 
-	#tell(line: string): void {
-		this.#report(line);
-		this.#view?.signal("out");
-	}
-
 	#reportFps(): void {
+		// A board that is not drawn would not notice
+		if (!this.#root.isConnected) return this.#wake();
 		if (!this.#started) return;
 		const fps = Math.round((this.#frames * 1000) / REPORT_MS);
 		this.#frames = 0;
-		if (fps !== this.#reported) this.#tell(`fps ${fps}`);
+		if (fps !== this.#reported) this.#report(`fps ${fps}`);
 		this.#reported = fps;
 	}
 
@@ -337,7 +335,7 @@ class Scene {
 		const world = this.#world;
 		world.fresh = Math.max(0, world.fresh - force * (at ? 0.15 : 0.9));
 		this.#view!.shake(force, at);
-		if (at || this.#still.matches) return;
+		if (at || this.#still.matches || !this.#view!.animated) return;
 		// Swing out: compositor only
 		const size = 17 * force;
 		const steps = [];
@@ -356,7 +354,7 @@ class Scene {
 		if (now - this.#lastShake < SHAKE_PAUSE_MS) return;
 		this.#lastShake = now;
 		this.#shake(force, at);
-		this.#tell(`shake ${Math.round(clamp(force, 0.01, 1) * 100)}`);
+		this.#report(`shake ${Math.round(clamp(force, 0.01, 1) * 100)}`);
 		this.#wake();
 	}
 
@@ -381,18 +379,19 @@ class Scene {
 			if (button) {
 				this.#view!.press(true);
 				this.#wake();
-			} else {
+			} else if (this.#view!.animated) {
 				root.style.cursor = "grabbing";
 			}
 		});
 		root.addEventListener("pointermove", (e) => {
-			if (!grab) root.style.cursor = overButton(e) ? "pointer" : "grab";
+			if (!grab) root.style.cursor = overButton(e) ? "pointer" : this.#view?.animated ? "grab" : "default";
 			const dt = e.timeStamp - last.at;
 			if (e.pointerId !== grab?.id || grab.button || dt < 12) return;
+			grab.far = Math.max(grab.far, Math.hypot(e.clientX - grab.x, e.clientY - grab.y));
+			if (!this.#view?.animated) return;
 			const dx = e.clientX - last.x, dy = e.clientY - last.y;
 			const vx = dx / dt, vy = dy / dt;
 			const speed = Math.hypot(vx, vy);
-			grab.far = Math.max(grab.far, Math.hypot(e.clientX - grab.x, e.clientY - grab.y));
 			grab.fastest = Math.max(grab.fastest, speed);
 			// To and fro is a shake: fast, and in another direction than before
 			if (speed > 0.4 && vx * last.vx + vy * last.vy < 0 && Math.hypot(last.vx, last.vy) > 0.2) {
@@ -416,18 +415,18 @@ class Scene {
 				this.#view?.press(false);
 				this.#wake();
 			} else {
-				root.style.cursor = "grab";
+				root.style.cursor = this.#view?.animated ? "grab" : "default";
 				this.#stage.style.transition = "transform .5s cubic-bezier(.3,1.7,.5,1)";
 				this.#stage.style.transform = "none";
 			}
 			if (e.type !== "pointerup") return;
 			if (button ? overButton(e) : far < 6 && e.timeStamp - at < 600) {
 				const p = place(e);
-				this.#tell(`click ${Math.round(p.x * 1000)} ${Math.round(p.y * 1000)}`);
+				this.#report(`click ${Math.round(p.x * 1000)} ${Math.round(p.y * 1000)}`);
 				// On the board only the button shakes; the village takes a small push anywhere
 				if (button) this.#shaken(0.6);
-				else if (this.#mode === "scene") this.#shaken(0.3, stage(p));
-			} else if (!button && !shaken && far > 40) {
+				else if (this.#view?.animated) this.#shaken(0.3, stage(p));
+			} else if (!button && !shaken && far > 40 && this.#view?.animated) {
 				this.#shaken(clamp(fastest * 0.3, 0.15, 1));
 			}
 		};

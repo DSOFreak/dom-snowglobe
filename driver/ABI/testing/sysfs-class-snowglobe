@@ -30,9 +30,9 @@ Description:
 		current one in brackets, e.g. "[raw] scene"; write one of them:
 
 		=====  ========================================================
-		raw    (default) A circuit board with LEDs and 7-segment
-		       displays. The name of the file is printed beside each
-		       part.
+		raw    (default) A circuit board that shows the values as they
+		       are: bits on LEDs, integers on 7-segment displays, the
+		       message on a dot matrix. Nothing moves.
 		scene  A village in the mountains.
 		=====  ========================================================
 

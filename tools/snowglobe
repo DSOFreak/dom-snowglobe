@@ -25,7 +25,7 @@ Usage: snowglobe [COMMAND]
                         0 to 255, or a trigger such as heartbeat
   watch [COMMAND...]    wait for visitors who shake the globe, and run
                         the command each time
-  demo                  a tour of both modes in two minutes, then everything
+  demo                  a tour of both modes in a minute, then everything
                         as before
   reset                 default values
 END
@@ -157,14 +157,14 @@ demo() {
 	done
 	trap restore EXIT INT TERM
 	put "$GLOBE/reset" 1
-	for mode in raw scene; do
-		set_param mode $mode
-		case $mode in
-		raw) scene 5 "A snow globe on a board" snow 20 wind 0 santa 0 ;;
-		scene) scene 5 "The same as a village" snow 20 wind 0 santa 0 ;;
-		esac
-		tour
-	done
+	set_param mode raw
+	scene 4 "The values of a snow globe on a board" snow 20 wind 0 santa 0
+	scene 3 "Snow" snow 80
+	scene 3 "Wind" wind 45
+	scene 3 "Santa" santa 1
+	set_param mode scene
+	scene 5 "The same as a village" snow 20 wind 0 santa 0
+	tour
 }
 
 tour() {

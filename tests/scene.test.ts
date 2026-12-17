@@ -37,7 +37,7 @@ after(() => browser?.stop());
 test("a parameter changes the picture, smoothly", async () => {
 	const night = await light(0, 0, 100, 30);
 	await send("set time_of_day 720");
-	await sleep(500);
+	await sleep(800);
 	const between = await light(0, 0, 100, 30);
 	await sleep(4000);
 	const day = await light(0, 0, 100, 30);
@@ -153,57 +153,59 @@ test("with reduced motion nothing moves, but changes show", async () => {
 	await browser.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
 });
 
-test("the board: every parameter changes what it shows", async () => {
+test("the board: every value changes what it shows, and nothing else does", async () => {
 	await browser.size(700, 850);
-	await browser.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
 	// Only what the test sends shall change a display
 	await browser.open(`${url}&count=0`);
+	await sleep(2500);
+	const lit = () => browser.eval("document.querySelectorAll('#background canvas')[1].toDataURL()");
+	const still = await lit();
 	await sleep(1000);
-	assert.equal(await browser.eval("document.querySelectorAll('#background canvas').length"), 3);
-	/** The LEDs alone, and the displays alone: the second and third canvas. */
-	const parts = () => browser.eval("[...document.querySelectorAll('#background canvas')].slice(1).map((c) => c.toDataURL())");
-	for (const [line, lights, displays] of [
-		["set snow 90", true, true], ["set wind -55", true, true], ["set flake_size 9", true, true], ["set speed 250", false, true],
-		["set time_of_day 600", false, true], ["set lights 40", true, false], ["set star 10", true, false], ["set windows 0", true, false],
-		["set snow_cover 10", true, false], ["set smoke 100", true, false], ["set aurora 10", true, false], ["set santa 0", true, false],
-		["set message Hoi", false, true], ["led red 0", true, true], ["count shakes 12", false, true], ["count clicks 7", false, true], ["count fps 11", false, true],
-	] as const) {
-		const before = await parts();
+	assert.ok((await lit()) === still, "nothing moves");
+	for (const line of [
+		"set snow 90", "set wind -55", "set flake_size 9", "set speed 250", "set time_of_day 600", "set lights 40", "set twinkle 1", "set star 10",
+		"set windows 0", "set snow_cover 10", "set smoke 100", "set aurora 10", "set santa 0", "set message Hoi",
+		"led red 0", "led green 100", "led blue 0", "led amber 0", "count shakes 12", "count clicks 7", "count fps 11",
+	]) {
+		const before = await lit();
 		await send(line);
 		await sleep(150);
-		const after = await parts();
-		assert.equal(after[1] !== before[1], lights, `${line}: LEDs`);
-		assert.equal(after[0] !== before[0], displays, `${line}: displays`);
+		assert.ok((await lit()) !== before, line);
 	}
-	await shot("board-still");
-	await browser.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+	await shot("board-changed");
 });
 
 test("the board: only its button shakes", async () => {
 	await browser.open(url);
-	await sleep(1000);
+	await sleep(1500);
 	await log();
 	await browser.mouse("mousePressed", 350, 425);
 	await browser.mouse("mouseReleased", 350, 425);
 	await sleep(100);
 	assert.deepEqual(await log(), ["click 500 500"]);
-	await browser.mouse("mouseMoved", 651, 546);
+	// To and fro, as one shakes the village
+	await browser.mouse("mousePressed", 350, 300);
+	for (let i = 0; i < 10; i++) {
+		await browser.mouse("mouseMoved", i % 2 ? 230 : 470, 300);
+		await sleep(40);
+	}
+	await browser.mouse("mouseReleased", 350, 300);
+	assert.deepEqual(await log(), []);
+	await browser.mouse("mouseMoved", 485, 785);
 	assert.equal(await browser.eval("document.querySelector('#background > *').style.cursor"), "pointer");
-	await browser.mouse("mousePressed", 651, 546);
+	await browser.mouse("mousePressed", 485, 785);
 	await sleep(100);
 	await shot("board-pressed");
-	await browser.mouse("mouseReleased", 651, 546);
+	await browser.mouse("mouseReleased", 485, 785);
 	await sleep(100);
-	assert.deepEqual(await log(), ["click 930 642", "shake 60"]);
-	await sleep(250);
-	await shot("board-shake");
+	assert.deepEqual(await log(), ["click 693 924", "shake 60"]);
 });
 
 test("from one mode to the other and back", async () => {
 	const canvases = () => browser.eval("document.querySelectorAll('#background canvas').length");
 	await send("set mode scene");
 	await sleep(450);
-	assert.equal(await canvases(), 7, "both while one fades in");
+	assert.equal(await canvases(), 6, "both while one fades in");
 	await shot("between");
 	await sleep(1000);
 	assert.equal(await canvases(), 4);
@@ -213,7 +215,7 @@ test("from one mode to the other and back", async () => {
 	}
 	await send("set mode raw");
 	await sleep(1500);
-	assert.equal(await canvases(), 3);
+	assert.equal(await canvases(), 2);
 });
 
 test("the board in every size", async () => {

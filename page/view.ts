@@ -33,6 +33,8 @@ export interface View {
 	resize(w: number, h: number): void;
 	/** Draw a frame, `dt` seconds after the last. Returns true if it painted everything anew. */
 	draw(dt: number): boolean;
+	/** False if it is drawn only when something has changed, and does not follow the hand. */
+	readonly animated: boolean;
 	/** False if another frame is needed although nothing moves. */
 	readonly settled: boolean;
 	/** Throw up the snow. A point keeps it local. */
@@ -41,8 +43,6 @@ export interface View {
 	push(dx: number, dy: number): void;
 	/** `santa` was written. */
 	santa(): void;
-	/** A line came from the driver (in) or went to it (out). */
-	signal(way: "in" | "out"): void;
 	/** Is there a button at this place? */
 	button(x: number, y: number): boolean;
 	/** Show the button pressed or not. */
