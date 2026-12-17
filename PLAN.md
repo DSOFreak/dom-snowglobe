@@ -102,7 +102,7 @@ All tests pass with linux-domio 6005702, Linux 7.3.8, Chromium headless.
 Sizes: the scene is 41 KB minified (17 KB with gzip), the driver with LED class
 and triggers 26 KB in the kernel (9 KB compressed). The HTML file grows by 61 KB.
 
-Cost on a Ryzen-class desktop, pane of 700x850, `tests/bench.ts`:
+Cost on a desktop (Ryzen 5 3600X, RTX 3090), pane of 700x850, `tests/bench.ts`:
 
 | | GPU | without GPU |
 |---|---|---|
