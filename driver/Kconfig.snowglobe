@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config SNOWGLOBE
+	tristate "Snow globe in the web page"
+	depends on DOMIO
+	help
+	  A Christmas world that the web page draws, controlled through
+	  /sys/class/snowglobe/globe0: snow, wind, time of day, lights and
+	  more. See Documentation/ABI/testing/sysfs-class-snowglobe.
+
+config SNOWGLOBE_LEDS
+	bool "Lights of the tree as LED class devices"
+	depends on SNOWGLOBE
+	depends on LEDS_CLASS=y || LEDS_CLASS=SNOWGLOBE
+	default y
+	help
+	  Registers the four light chains of the tree as /sys/class/leds/
+	  globe0:COLOUR:tree, so that LED triggers such as heartbeat or
+	  timer can drive them.
