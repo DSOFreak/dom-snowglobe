@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: MIT
+// The scene without Linux: sliders take the place of the driver. Start values
+// can be given in the address, e.g. preview.html#snow=90&wind=70&controls=0
+import { LEDS, PARAMS } from "../page/link.ts";
+import { type Connection, attachSnowglobe } from "../page/scene.ts";
+
+const controls = document.getElementById("controls")!;
+const options = new URLSearchParams(location.hash.slice(1));
+controls.hidden = options.get("controls") === "0";
+
+let send = (_line: string) => {};
+let connect = () => {};
+const log: string[] = [];
+
+attachSnowglobe({
+	listen(_port, onConnection) {
+		connect = () => {
+			const down = new TransformStream<Uint8Array, Uint8Array>();
+			const writer = down.writable.getWriter();
+			const encoder = new TextEncoder();
+			send = (line) => void writer.write(encoder.encode(`${line}\n`));
+			const up = new WritableStream<Uint8Array | string>({
+				write(chunk) {
+					const text = typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk);
+					log.push(...text.trim().split("\n"));
+					console.log(text.trim());
+				},
+			});
+			onConnection({ readable: down.readable, writable: up, close() {} } satisfies Connection);
+			send("snowglobe 1");
+			for (const input of controls.querySelectorAll("input")) input.dispatchEvent(new Event("input"));
+			send("start");
+			return () => void writer.close();
+		};
+	},
+}, document.getElementById("background")!);
+
+function control(name: string, type: string, value: string, command: (v: string) => string, min = 0, max = 0): void {
+	const label = document.createElement("label");
+	const input = document.createElement("input");
+	const output = document.createElement("output");
+	Object.assign(input, { type, min: String(min), max: String(max) });
+	input.value = options.get(name) ?? value;
+	input.addEventListener("input", () => {
+		output.textContent = type === "range" ? input.value : "";
+		send(command(input.value));
+	});
+	label.append(name, output, input);
+	controls.append(label);
+}
+
+function button(name: string, action: () => void): void {
+	const b = document.createElement("button");
+	b.type = "button";
+	b.textContent = name;
+	b.addEventListener("click", action);
+	controls.append(b);
+}
+
+let close: unknown;
+button("connect", () => (close = connect()));
+button("close", () => (close as (() => void) | undefined)?.());
+button("shake", () => send("shake 70"));
+control("message", "text", "Merry Christmas", (v) => `set message ${v}`);
+for (const [name, [min, max, value]] of Object.entries(PARAMS)) control(name, "range", String(value), (v) => `set ${name} ${v}`, min, max);
+for (const led of LEDS) control(led, "range", "255", (v) => `led ${led} ${v}`, 0, 255);
+close = connect();
+Object.assign(globalThis, { preview: { send: (line: string) => send(line), log, close: () => (close as () => void)(), connect: () => (close = connect()) } });
