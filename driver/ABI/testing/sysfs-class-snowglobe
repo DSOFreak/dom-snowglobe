@@ -1,0 +1,136 @@
+What:		/sys/class/snowglobe/globeN/
+Date:		December 2026
+KernelVersion:	7.3
+Contact:	Lucien Müller <lucien@mueller-embedded.ch>
+Description:
+		A snow globe that the web page running this kernel draws. All
+		values are decimal numbers unless stated otherwise. A write that
+		is not a valid value fails with EINVAL and changes nothing.
+		Writes return at once; the page changes smoothly to the new
+		value. Values are kept while the globe is off or no page shows
+		it.
+Users:		snowglobe(1) of dom-snowglobe
+
+What:		/sys/class/snowglobe/globeN/enable
+Date:		December 2026
+KernelVersion:	7.3
+Contact:	Lucien Müller <lucien@mueller-embedded.ch>
+Description:
+		(RW) 1 shows the globe, 0 (default) hides it. While it is 1, the
+		driver connects to the page, and connects again when the page
+		went away. Writing 1 again tries at once. Takes everything that
+		kstrtobool() does.
+
+What:		/sys/class/snowglobe/globeN/snow
+What:		/sys/class/snowglobe/globeN/wind
+What:		/sys/class/snowglobe/globeN/flake_size
+What:		/sys/class/snowglobe/globeN/speed
+What:		/sys/class/snowglobe/globeN/time_of_day
+What:		/sys/class/snowglobe/globeN/lights
+What:		/sys/class/snowglobe/globeN/twinkle
+What:		/sys/class/snowglobe/globeN/star
+What:		/sys/class/snowglobe/globeN/windows
+What:		/sys/class/snowglobe/globeN/snow_cover
+What:		/sys/class/snowglobe/globeN/smoke
+What:		/sys/class/snowglobe/globeN/aurora
+What:		/sys/class/snowglobe/globeN/santa
+Date:		December 2026
+KernelVersion:	7.3
+Contact:	Lucien Müller <lucien@mueller-embedded.ch>
+Description:
+		(RW) What the globe shows:
+
+		===========  =============  =======  ==========================
+		File         Range          Default  Meaning
+		===========  =============  =======  ==========================
+		snow         0 to 100 %     45       Amount of falling snow
+		wind         -100 to 100 %  12       Strength; negative blows
+		                                     to the left
+		flake_size   1 to 10        4        Size of the flakes, 4 is
+		                                     natural
+		speed        0 to 400 %     100      Pace of everything that
+		                                     moves, 0 freezes it
+		time_of_day  0 to 1439 min  1260     Minutes since midnight:
+		                                     sun, moon and colours
+		lights       0 to 100 %     100      Brightness of all light
+		                                     chains of the tree
+		twinkle      0 to 100 %     60       How much the lights
+		                                     twinkle, 0 is steady
+		star         0 to 100 %     100      Star on top of the tree
+		windows      0 to 100 %     100      Light in the windows and
+		                                     the lantern
+		snow_cover   0 to 100 %     70       Snow that lies on the
+		                                     ground, roofs and trees
+		smoke        0 to 100 %     50       Smoke from the chimney
+		aurora       0 to 100 %     60       Northern lights, seen in
+		                                     a clear night
+		santa        0 or 1         1        A sleigh passes now and
+		                                     then; writing 1 sends one
+		                                     if it was 0
+		===========  =============  =======  ==========================
+
+		A heavy snowfall clouds the sky. Freshly fallen snow adds to
+		snow_cover and falls off when the globe is shaken.
+
+What:		/sys/class/snowglobe/globeN/message
+Date:		December 2026
+KernelVersion:	7.3
+Contact:	Lucien Müller <lucien@mueller-embedded.ch>
+Description:
+		(RW) The text on the sign, UTF-8, at most 60 bytes without
+		control characters; a newline at the end is removed. May be
+		empty. Default: "Merry Christmas".
+
+What:		/sys/class/snowglobe/globeN/shake
+Date:		December 2026
+KernelVersion:	7.3
+Contact:	Lucien Müller <lucien@mueller-embedded.ch>
+Description:
+		(WO) Shakes the globe with a strength of 1 to 100. Fails with
+		ENOTCONN if no page shows the globe. Not counted in shakes.
+
+What:		/sys/class/snowglobe/globeN/reset
+Date:		December 2026
+KernelVersion:	7.3
+Contact:	Lucien Müller <lucien@mueller-embedded.ch>
+Description:
+		(WO) 1 sets all values of the two lists above to their defaults,
+		except enable.
+
+What:		/sys/class/snowglobe/globeN/connected
+Date:		December 2026
+KernelVersion:	7.3
+Contact:	Lucien Müller <lucien@mueller-embedded.ch>
+Description:
+		(RO) 1 if a page shows the globe. poll() reports changes with
+		POLLPRI.
+
+What:		/sys/class/snowglobe/globeN/shakes
+What:		/sys/class/snowglobe/globeN/clicks
+Date:		December 2026
+KernelVersion:	7.3
+Contact:	Lucien Müller <lucien@mueller-embedded.ch>
+Description:
+		(RO) How often visitors have shaken the globe, and clicked into
+		it, since boot. A click shakes the globe a little, so it counts
+		as both. poll() reports changes with POLLPRI.
+
+What:		/sys/class/snowglobe/globeN/fps
+Date:		December 2026
+KernelVersion:	7.3
+Contact:	Lucien Müller <lucien@mueller-embedded.ch>
+Description:
+		(RO) Frames per second that the page drew in the last seconds.
+		0 while it is hidden, stands still or is not connected. At most
+		30; fewer, if the machine is slow. No notification.
+
+What:		/sys/class/leds/globeN:COLOUR:tree/
+Date:		December 2026
+KernelVersion:	7.3
+Contact:	Lucien Müller <lucien@mueller-embedded.ch>
+Description:
+		The light chains of the tree as LED class devices, with
+		CONFIG_SNOWGLOBE_LEDS. COLOUR is red, green, blue or amber,
+		brightness 0 to 255 (default). "lights" dims all of them, as a
+		dimmer in their supply would. See
+		Documentation/ABI/testing/sysfs-class-led and leds-trigger-*.
