@@ -1,0 +1,28 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+### BEGIN INIT INFO
+# Provides:          snowglobe
+# Required-Start:    $local_fs
+# Required-Stop:     $local_fs
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: Switch on the snow globe in the web page
+# Description:       Writes to /sys/class/snowglobe/globe0/enable. The driver
+#                    connects to the page in the background, so this never waits.
+### END INIT INFO
+
+ENABLE=/sys/class/snowglobe/globe0/enable
+
+# A kernel without the driver is no error
+[ -w "$ENABLE" ] || exit 0
+
+case "$1" in
+start | restart | force-reload) echo 1 > "$ENABLE" ;;
+stop) echo 0 > "$ENABLE" ;;
+status)
+	read -r on < "$ENABLE"
+	[ "$on" = 1 ] && echo "snowglobe is on" || { echo "snowglobe is off"; exit 3; } ;;
+*)
+	echo "Usage: $0 {start|stop|restart|force-reload|status}" >&2
+	exit 1 ;;
+esac

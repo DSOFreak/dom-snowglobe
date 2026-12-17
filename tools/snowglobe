@@ -1,0 +1,213 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# snowglobe: control the snow globe in the web page.
+#
+# Everything here is reading and writing files in sysfs; see
+# Documentation/ABI/testing/sysfs-class-snowglobe of the driver.
+
+GLOBE=${SNOWGLOBE:-/sys/class/snowglobe/globe0}
+LEDS=${SNOWGLOBE_LEDS:-/sys/class/leds/globe0}
+PARAMS="snow wind flake_size speed time_of_day lights twinkle star windows snow_cover smoke aurora santa message"
+
+usage() {
+	cat <<'END'
+Usage: snowglobe [COMMAND]
+
+  on | off              switch the globe on or off
+  status                show all values (also without a command)
+  set NAME VALUE ...    set parameters, e.g. set wind 40 snow 80
+                        a time may be 17:30 or now
+  get NAME              show one value
+  message TEXT          write on the sign
+  shake [STRENGTH]      shake the globe, 1 to 100
+  led COLOUR VALUE      a light chain: red, green, blue, amber or all;
+                        0 to 255, or a trigger such as heartbeat
+  watch [COMMAND...]    wait for visitors who shake the globe, and run
+                        the command each time
+  demo                  a tour of about a minute, then everything as before
+  reset                 default values
+END
+}
+
+die() {
+	echo "snowglobe: $*" >&2
+	exit 1
+}
+
+get() {
+	value=
+	[ -r "$GLOBE/$1" ] || die "no parameter '$1'"
+	read -r value < "$GLOBE/$1"
+}
+
+# put FILE VALUE: the driver checks the value. The subshell keeps the message
+# of a failed write away, the exit code stays.
+put() {
+	(printf '%s\n' "$2" > "$1") 2> /dev/null
+}
+
+set_param() {
+	case " $PARAMS " in
+	*" $1 "*) ;;
+	*) die "no parameter '$1'; there are: $PARAMS" ;;
+	esac
+	new=$2
+	if [ "$1" = time_of_day ]; then
+		[ "$new" = now ] && new=$(date +%H:%M)
+		case $new in
+		[0-9]:[0-5][0-9] | [0-2][0-9]:[0-5][0-9])
+			# 08 would be octal
+			h=${new%:*} m=${new#*:}
+			h=${h#0} m=${m#0}
+			new=$((${h:-0} * 60 + m)) ;;
+		esac
+	fi
+	put "$GLOBE/$1" "$new" || die "'$2' is not a value for $1"
+}
+
+set_led() {
+	if [ "$1" = all ]; then
+		for colour in red green blue amber; do set_led $colour "$2"; done
+		return
+	fi
+	led=$LEDS:$1:tree
+	[ -d "$led" ] || die "no light chain '$1' (red, green, blue, amber or all)"
+	case $2 in
+	*[!0-9]* | '')
+		grep -qwF -e "$2" "$led/trigger" 2> /dev/null && put "$led/trigger" "$2" ||
+			die "no trigger '$2'; see $led/trigger" ;;
+	*)
+		put "$led/trigger" none
+		put "$led/brightness" "$2" || die "'$2' is not a brightness" ;;
+	esac
+}
+
+status() {
+	for name in enable connected $PARAMS shakes clicks fps; do
+		get "$name"
+		[ "$name" = time_of_day ] &&
+			value="$value ($(printf '%02d:%02d' $((value / 60)) $((value % 60))))"
+		printf '%-12s %s\n' "$name" "$value"
+	done
+}
+
+wait_connected() {
+	for _ in 1 2 3 4 5 6 7 8 9 10; do
+		get connected
+		[ "$value" = 1 ] && return
+		sleep 0.2
+	done
+	die "no web page is showing the globe"
+}
+
+# The driver wakes poll() at each shake (POLLPRI, see tests/wait-attr.c). The
+# shell has no command for that, so this looks twice a second.
+watch() {
+	get shakes
+	seen=$value
+	echo "Waiting for someone to shake the globe, Ctrl-C ends."
+	while :; do
+		get shakes
+		if [ "$value" != "$seen" ]; then
+			seen=$value
+			echo "$(date +%T) shake number $seen"
+			[ $# -eq 0 ] || "$@"
+		else
+			sleep 0.5
+		fi
+	done
+}
+
+restore() {
+	trap - EXIT INT TERM
+	for pair in $saved; do put "$GLOBE/${pair%=*}" "${pair#*=}"; done
+	put "$GLOBE/message" "$saved_message"
+	for colour in red green blue amber; do
+		[ -d "$LEDS:$colour:tree" ] && set_led $colour 255
+	done
+	exit
+}
+
+# scene SECONDS TEXT NAME VALUE ...
+scene() {
+	pause=$1
+	echo "$2"
+	put "$GLOBE/message" "$2"
+	shift 2
+	while [ $# -gt 1 ]; do
+		set_param "$1" "$2"
+		shift 2
+	done
+	sleep "$pause"
+}
+
+demo() {
+	get enable
+	[ "$value" = 1 ] || put "$GLOBE/enable" 1
+	wait_connected
+	saved=
+	for name in $PARAMS; do
+		get "$name"
+		if [ "$name" = message ]; then saved_message=$value; else saved="$saved $name=$value"; fi
+	done
+	trap restore EXIT INT TERM
+	put "$GLOBE/reset" 1
+	scene 5 "Good evening" snow 20 wind 0 santa 0
+	scene 5 "It begins to snow" snow 60
+	scene 6 "The wind picks up" snow 80 wind 45
+	scene 6 "A storm" snow 100 wind 95 snow_cover 100
+	scene 6 "Calm again" snow 25 wind 5
+	if [ -e "$LEDS:red:tree/trigger" ]; then
+		set_led all 0
+		set_led red heartbeat
+		scene 6 "The heartbeat of Linux" twinkle 0
+		set_led all 255
+	fi
+	scene 5 "Good morning" time_of_day 8:00 twinkle 60
+	scene 5 "Noon" time_of_day 12:00 smoke 100
+	scene 5 "The snow has melted" snow 0 snow_cover 0
+	scene 5 "Sunset" time_of_day 16:40 snow_cover 80 snow 30
+	scene 7 "Look up!" time_of_day 21:00 aurora 100 santa 1
+	put "$GLOBE/shake" 100
+	scene 6 "Shake me with the mouse" snow 45
+}
+
+command=${1:-status}
+[ $# -eq 0 ] || shift
+case $command in
+help | -h | --help)
+	usage
+	exit ;;
+esac
+[ -d "$GLOBE" ] || die "no $GLOBE; does the kernel have the driver (CONFIG_SNOWGLOBE)?"
+
+case $command in
+on) put "$GLOBE/enable" 1 || die "cannot write to $GLOBE" ;;
+off) put "$GLOBE/enable" 0 || die "cannot write to $GLOBE" ;;
+status) status ;;
+set)
+	[ $# -gt 0 ] && [ $(($# % 2)) -eq 0 ] || die "set needs pairs of name and value"
+	while [ $# -gt 0 ]; do
+		set_param "$1" "$2"
+		shift 2
+	done ;;
+get)
+	[ $# -eq 1 ] || die "get needs a name"
+	get "$1"
+	printf '%s\n' "$value" ;;
+message) put "$GLOBE/message" "$*" || die "the sign has room for 60 bytes" ;;
+shake)
+	put "$GLOBE/shake" "${1:-60}" && exit
+	get connected
+	[ "$value" = 1 ] || die "no web page is showing the globe"
+	die "the strength is 1 to 100" ;;
+led)
+	[ $# -eq 2 ] || die "led needs a colour and a value"
+	set_led "$1" "$2" ;;
+watch) watch "$@" ;;
+demo) demo ;;
+reset) put "$GLOBE/reset" 1 ;;
+*)
+	usage >&2
+	exit 2 ;;
+esac
