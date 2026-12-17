@@ -142,7 +142,7 @@ test("with reduced motion the scene stands still until something changes", async
 	assert.equal(page.frames(10), 0);
 });
 
-test("an emptied page ends the scene", async () => {
+test("an emptied page ends the scene and the connection", async () => {
 	const page = await fakePage();
 	const conn = fakeConnection();
 	page.connect(conn);
@@ -151,4 +151,5 @@ test("an emptied page ends the scene", async () => {
 	page.background.replaceChildren();
 	page.frames(2);
 	assert.equal(page.frames(10), 0);
+	assert.equal(conn.closed, true);
 });

@@ -109,3 +109,59 @@ export class Browser {
 		rmSync(this.#dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 	}
 }
+
+/** The shell of the Linux in the page that meta-mueller-embedded builds. */
+export class Guest {
+	#browser: Browser;
+	#count = 0;
+
+	constructor(browser: Browser) {
+		this.#browser = browser;
+	}
+
+	/** Everything in the terminal, with wrapped lines joined. */
+	screen(): Promise<string> {
+		return this.#browser.eval(`(() => {
+			const b = ioDom.term.buffer.active;
+			let text = "";
+			for (let i = 0; i < b.length; i++) {
+				const line = b.getLine(i), next = b.getLine(i + 1);
+				text += line.translateToString(!next?.isWrapped) + (next?.isWrapped ? "" : "\\n");
+			}
+			return text.trimEnd();
+		})()`);
+	}
+
+	type(text: string): Promise<void> {
+		return this.#browser.eval(`ioDom.vm.write(${JSON.stringify(text)})`);
+	}
+
+	/** Wait for the first prompt. */
+	async boot(): Promise<void> {
+		for (const end = Date.now() + 120000; ; await sleep(100)) {
+			const ready = await this.#browser.eval("!!globalThis.ioDom?.vm").catch(() => false);
+			if (ready && /[#$]$/.test(await this.screen())) break;
+			if (Date.now() > end) throw new Error(`no prompt: ${await this.screen()}`);
+		}
+		await this.run("stty -echo; PS1=; cd /tmp");
+	}
+
+	/** Run a command; returns what it prints. */
+	async run(command: string, ms = 60000): Promise<string> {
+		const n = ++this.#count;
+		await this.type(`echo "<<"${n}; ${command}\necho ">>"${n}\n`);
+		for (const end = Date.now() + ms; ; await sleep(30)) {
+			const m = new RegExp(`<<${n}\\n([^]*?)>>${n}(\\n|$)`).exec(await this.screen());
+			if (m) return m[1]!.trimEnd();
+			if (Date.now() > end) throw new Error(`timeout: ${command}\n${(await this.screen()).slice(-2000)}`);
+		}
+	}
+
+	/** Write a file through the terminal. */
+	async put(path: string, data: Buffer): Promise<void> {
+		const lines = data.toString("base64").match(/.{1,200}/g)!;
+		await this.run(`: > ${path}.b64`);
+		for (let i = 0; i < lines.length; i += 30) await this.run(`cat >> ${path}.b64 <<'E'\n${lines.slice(i, i + 30).join("\n")}\nE`);
+		await this.run(`base64 -d ${path}.b64 > ${path}; rm ${path}.b64; chmod +x ${path}`);
+	}
+}

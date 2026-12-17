@@ -91,6 +91,7 @@ class Scene {
 	#resizeTimer: ReturnType<typeof setTimeout> | undefined;
 	#resizedAt = -Infinity;
 	#report: (line: string) => void;
+	#onGone: () => void;
 
 	#bulbs = LED_COLORS.map(bulb);
 	#starlight = starlight();
@@ -100,8 +101,10 @@ class Scene {
 	#spark = spot(16, [255, 226, 150], [[0, 1], [0.3, 0.8], [1, 0]]);
 	#sleighs: HTMLCanvasElement[] = [];
 
-	constructor(background: HTMLElement, report: (line: string) => void) {
+	/** `gone` is called when somebody else has removed the scene from the page. */
+	constructor(background: HTMLElement, report: (line: string) => void, gone: () => void) {
 		this.#report = report;
+		this.#onGone = gone;
 		const full = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";
 		this.#root.style.cssText = "position:absolute;inset:0;overflow:hidden;opacity:0;cursor:grab;touch-action:none;" +
 			"user-select:none;-webkit-user-select:none;background:#0a1230;contain:strict";
@@ -194,8 +197,11 @@ class Scene {
 		this.#pending = false;
 		clearTimeout(this.#timer);
 		if (this.#gone) return;
-		// The page has been emptied for a new boot
-		if (!this.#root.isConnected) return this.#stop();
+		if (!this.#root.isConnected) {
+			this.#stop();
+			this.#onGone();
+			return;
+		}
 		if (!this.#layout) return;
 		const begin = performance.now();
 		const still = this.#still.matches;
@@ -624,7 +630,7 @@ export function attachSnowglobe(vsock: Vsock, background: HTMLElement): void {
 	async function serve(conn: Connection): Promise<void> {
 		const reporter = new Reporter(conn.writable);
 		scene?.remove();
-		const mine = (scene = new Scene(background, (line) => reporter.send(line)));
+		const mine = (scene = new Scene(background, (line) => reporter.send(line), () => conn.close()));
 		try {
 			for await (const command of commands(conn.readable)) mine.apply(command);
 		} catch (e) {
