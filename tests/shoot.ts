@@ -19,7 +19,7 @@ const shots: Record<string, [w: number, h: number, options: string, wait?: numbe
 	rawnarrow: [215, 850, "mode=raw"],
 	rawlow: [390, 320, "mode=raw"],
 	rawhalf: [300, 700, "mode=raw"],
-	rawphone: [390, 400, "mode=raw"],
+	rawphone: [390, 392, "mode=raw"],
 	rawflat: [1600, 300, "mode=raw"],
 	rawhuge: [1600, 1200, "mode=raw&santa=1", 4300],
 	night: [700, 850, ""],

@@ -119,7 +119,7 @@ export function layoutBoard(w: number, h: number, advance: number): BoardLayout 
 	const width = (text: string, size = font) => text.length * advance * size;
 	const right = board.x + board.w, bottom = board.y + board.h;
 	// The page shows a line of text over the top of the pane
-	const top = board.y + (paneH > 420 ? (small ? 40 : 46) : 8);
+	const top = board.y + (paneH > 420 ? (small ? 40 : 46) : paneH > 340 ? 26 : 8);
 	const pad = small ? 6 : 14;
 
 	const labels: Label[] = [];
@@ -139,7 +139,8 @@ export function layoutBoard(w: number, h: number, advance: number): BoardLayout 
 
 	/** Put items in rows; undefined if they are higher than the space. */
 	function pack(items: Item[], space: number, digit: number, ranges: boolean) {
-		const rowHeight = line + digit * BODY + (ranges ? line + 2 : 0) + (small ? 5 : 11);
+		// The names of the light chains stand under their LEDs
+		const rowHeight = line + Math.max(digit * BODY + (ranges ? line + 2 : 0), font * 2.6 + 4) + (small ? 5 : 11);
 		const fill = (most: number) => {
 			const rows: Item[][] = [[]];
 			let used = 0;
@@ -183,7 +184,9 @@ export function layoutBoard(w: number, h: number, advance: number): BoardLayout 
 		panel = { x: globe.x + wide + pad, y: board.y + pad * 1.5, w: right - pad - (globe.x + wide + pad), h: bottom - footer - board.y - pad * 1.5 };
 		digit = Math.min(110, board.h / 9);
 	} else {
-		const side = Math.min(board.w - pad, (bottom - footer - top) * (board.h > board.w * 1.6 ? 0.6 : 0.7));
+		const room = bottom - footer - top;
+		const least = pack(itemsFor(16, false), board.w - 2 * pad, 16, false).height + messageHeight(16, false);
+		const side = Math.max(60, Math.min(board.w - pad, room * (board.h > board.w * 1.6 ? 0.6 : 0.7), room - least));
 		globe = { x: board.x, y: top, w: board.w, h: side };
 		panel = { x: board.x + pad, y: top + side, w: board.w - 2 * pad, h: bottom - footer - top - side };
 		digit = Math.min(44, board.w / 12);
@@ -328,8 +331,8 @@ export function layoutBoard(w: number, h: number, advance: number): BoardLayout 
 	for (const l of tree) parts.push({ kind: "led", x: l.x, y: l.y, w: ledSize * 1.7, h: ledSize, tint: tints[l.chain]! });
 	named("star", "0..100", trunk + 0.09, -0.505, "left");
 	if (!tiny) {
-		named("lights", "0..100", -0.9, 0.2, "left");
-		named("twinkle", "0..100", -0.9, 0.2 + (font * 1.4) / r, "left");
+		named("lights", "0..100", -0.91, wide ? 0.2 : 0.06, "left");
+		named("twinkle", "0..100", -0.91, (wide ? 0.2 : 0.06) + (font * 1.4) / r, "left");
 	}
 
 	// The house is printed; its windows, chimney smoke and the snow on it are LEDs
@@ -480,7 +483,9 @@ export function layoutBoard(w: number, h: number, advance: number): BoardLayout 
 		take(end - 62, connector.y + 14, 140, 52);
 	}
 	const distance = font * (small ? 1.3 : 1.45);
-	const statusTop = plug ? connector.y + 49 : globe.y + font * 0.6;
+	// Beside the globe if there is room, away from the line of the page
+	const aside = small && globe.w / 2 - ring > width("connected") + ledSize + 10;
+	const statusTop = plug ? connector.y + 49 : aside ? cy - 1.5 * distance : globe.y + font * 0.6;
 	for (const [i, name] of (["enable", "connected", "rx", "tx"] as const).entries()) {
 		const l = { x: end - 6, y: statusTop + i * distance };
 		status[name] = l;
