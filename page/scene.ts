@@ -33,7 +33,7 @@ const BUDGET_MS = 3.5;
  * With a GPU it is nothing; without one this thread paints every pixel.
  */
 const RENDER_MS = 4;
-const REPORT_MS = 5000;
+const REPORT_MS = 3000;
 const SHAKE_PAUSE_MS = 350;
 /** The change from one view to the other. */
 const SWITCH_MS = 900;

@@ -374,7 +374,7 @@ export function layoutBoard(w: number, h: number, advance: number): BoardLayout 
 		const p = at(-0.93, -0.13);
 		for (const [i, text] of ["falling flakes:", "snow  wind", "speed  flake_size"].entries()) {
 			label(text, p.x, p.y + i * line, "left", i > 0);
-			inside.push({ x: p.x - 3, y: p.y + i * line - font * 0.7, w: width(text) + 6, h: font * 1.4 });
+			inside.push({ x: p.x - 3, y: p.y + i * line - font * 0.7, w: width(text) + 12, h: font * 1.4 });
 		}
 	}
 
