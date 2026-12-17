@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The scene without Linux: sliders take the place of the driver. Start values
 // can be given in the address, e.g. preview.html#snow=90&wind=70&controls=0
-import { LEDS, PARAMS } from "../page/link.ts";
+import { COUNTS, LEDS, MODES, PARAMS } from "../page/link.ts";
 import { type Connection, attachSnowglobe } from "../page/scene.ts";
 
 const controls = document.getElementById("controls")!;
@@ -11,6 +11,8 @@ controls.hidden = options.get("controls") === "0";
 let send = (_line: string) => {};
 let connect = () => {};
 const log: string[] = [];
+/** The driver sends back what it has counted. */
+const counts = { shakes: 0, clicks: 0, fps: 0 };
 
 attachSnowglobe({
 	listen(_port, onConnection) {
@@ -22,13 +24,19 @@ attachSnowglobe({
 			const up = new WritableStream<Uint8Array | string>({
 				write(chunk) {
 					const text = typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk);
-					log.push(...text.trim().split("\n"));
+					for (const line of text.trim().split("\n")) {
+						log.push(line);
+						const [name, value] = line.split(" ");
+						const count = COUNTS.find((c) => c === name || c === `${name}s`);
+						if (count) send(`count ${count} ${(counts[count] = count === "fps" ? Number(value) : counts[count] + 1)}`);
+					}
 					console.log(text.trim());
 				},
 			});
 			onConnection({ readable: down.readable, writable: up, close() {} } satisfies Connection);
 			send("snowglobe 1");
 			for (const input of controls.querySelectorAll("input")) input.dispatchEvent(new Event("input"));
+			if (options.has("mode")) send(`set mode ${options.get("mode")}`);
 			send("start");
 			return () => void writer.close();
 		};
@@ -60,6 +68,7 @@ function button(name: string, action: () => void): void {
 let close: unknown;
 button("connect", () => (close = connect()));
 button("close", () => (close as (() => void) | undefined)?.());
+for (const mode of MODES) button(mode, () => send(`set mode ${mode}`));
 button("shake", () => send("shake 70"));
 control("message", "text", "Merry Christmas", (v) => `set message ${v}`);
 for (const [name, [min, max, value]] of Object.entries(PARAMS)) control(name, "range", String(value), (v) => `set ${name} ${v}`, min, max);

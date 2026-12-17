@@ -40,27 +40,39 @@ export type Values = Record<Param, number>;
 /** The light chains, in the order of their colours in the scene. */
 export const LEDS = ["red", "green", "blue", "amber"] as const;
 
+/** What the globe looks like: a circuit board or a village. */
+export const MODES = ["raw", "scene"] as const;
+export type Mode = (typeof MODES)[number];
+
+/** What the driver has counted or been told; read-only in sysfs. */
+export const COUNTS = ["shakes", "clicks", "fps"] as const;
+export type Count = (typeof COUNTS)[number];
+
 export interface State {
+	mode: Mode;
 	values: Values;
+	counts: Record<Count, number>;
 	leds: number[];
 	message: string;
 }
 
 export function defaultState(): State {
 	const values = Object.fromEntries(Object.entries(PARAMS).map(([k, v]) => [k, v[2]])) as Values;
-	return { values, leds: LEDS.map(() => 255), message: "Merry Christmas" };
+	return { mode: "raw", values, counts: { shakes: 0, clicks: 0, fps: 0 }, leds: LEDS.map(() => 255), message: "Merry Christmas" };
 }
 
 export type Command =
 	| { type: "hello" }
 	| { type: "set"; name: Param; value: number }
+	| { type: "mode"; mode: Mode }
+	| { type: "count"; name: Count; value: number }
 	| { type: "message"; text: string }
 	| { type: "led"; index: number; value: number }
 	| { type: "start" }
 	| { type: "shake"; strength: number };
 
 function integer(text: string | undefined, min: number, max: number): number | undefined {
-	if (text === undefined || !/^-?\d{1,5}$/.test(text)) return undefined;
+	if (text === undefined || !/^-?\d{1,10}$/.test(text)) return undefined;
 	const value = Number(text);
 	return value >= min && value <= max ? value : undefined;
 }
@@ -80,6 +92,15 @@ export function parseLine(line: string): Command | undefined {
 		const range = PARAMS[name as Param];
 		const v = integer(value, range[0], range[1]);
 		return v === undefined ? undefined : { type: "set", name: name as Param, value: v };
+	}
+	if (verb === "set" && name === "mode") {
+		const mode = MODES.find((m) => m === value);
+		return mode && { type: "mode", mode };
+	}
+	if (verb === "count") {
+		const count = COUNTS.find((c) => c === name);
+		const v = integer(value, 0, 0xffffffff);
+		return count && v !== undefined ? { type: "count", name: count, value: v } : undefined;
 	}
 	if (verb === "led") {
 		const index = (LEDS as readonly string[]).indexOf(name ?? "");
