@@ -25,6 +25,8 @@ const cases: [string, string][] = [
 	["off", "snowglobe off"],
 	["default", "snowglobe on; snowglobe reset"],
 	["storm", "snowglobe set snow 100 wind 90"],
+	["village", "snowglobe reset; snowglobe mode scene"],
+	["village, storm", "snowglobe set snow 100 wind 90"],
 	["heartbeat, all LEDs", "snowglobe reset; snowglobe led all heartbeat"],
 ];
 for (let round = 0; round < 3; round++)

@@ -126,20 +126,21 @@ scenery, not signals.
 
 ## State, 17 December 2026
 
-All tests pass with linux-domio 6005702, Linux 7.3.8, Chromium headless.
-`checkpatch.pl --strict` is clean and `W=1` gives no warnings.
+All tests pass with linux-domio 86bda12, Linux 7.3.8, Chromium headless.
+`checkpatch.pl --strict` is clean and the warnings of `W=1` and `-Wextra` find
+nothing in the driver.
 
-Sizes: the scene is 41 KB minified (17 KB with gzip), the driver with LED class
-and triggers 26 KB in the kernel (9 KB compressed). The HTML file grows by 61 KB.
+Sizes: the page side is 79 KB minified (32 KB with gzip), of which the board is
+a little less than half. The HTML file has 14.1 MB.
 
 Cost on a desktop (Ryzen 5 3600X, RTX 3090), pane of 700x850, `tests/bench.ts`:
 
-| | GPU | without GPU |
-|---|---|---|
-| Drawing per frame, median / 95 % | 0.5 / 0.8 ms | 0.7 / 1.2 ms |
-| in a storm | 1.0 / 1.2 ms | 1.1 / 1.5 ms |
-| Main thread while Linux is idle | 4 %, storm 6 % | 11 to 18 % |
-| Shell loop in Linux, slower than with the globe off | within the noise, under 3 % | 5 to 9 % |
+| | Board, GPU | Village, GPU | Board, no GPU | Village, no GPU |
+|---|---|---|---|---|
+| Drawing per frame, median / 95 % | 0.4 / 0.5 ms | 0.9 / 1.2 ms | 0.5 / 0.7 ms | 1.3 / 3.5 ms |
+| in a storm | 0.5 / 0.7 ms | 1.0 / 1.2 ms | 0.6 / 0.7 ms | 1.2 / 1.5 ms |
+| Main thread while Linux is idle | 3 %, storm 4 % | 6 % | 8 to 15 % | 15 to 21 % |
+| Shell loop in Linux, slower than with the globe off | under 2 %, within the noise | the same | up to 6 % | up to 10 % |
 
 While Linux is busy, about 13 frames per second remain, because the emulated CPU
 gives the thread back only every 20 ms.

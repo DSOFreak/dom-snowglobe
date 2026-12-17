@@ -47,7 +47,7 @@ test("the driver alone", async (t) => {
 	const text = readFileSync(html, "latin1");
 	const script = text.lastIndexOf("<script>");
 	assert.match(text.slice(script), /\b7001\b/);
-	writeFileSync(file, text.slice(0, script) + text.slice(script).replace(/\b7001\b/, "7991"), "latin1");
+	writeFileSync(file, text.slice(0, script) + text.slice(script).replace(/\b7001\b/g, "7991"), "latin1");
 	await browser.open(`file://${file}`);
 	await guest.boot();
 
